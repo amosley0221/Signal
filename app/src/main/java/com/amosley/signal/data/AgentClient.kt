@@ -36,6 +36,16 @@ val SignalJson = Json {
 @Serializable data class TagResult(val ok: Boolean = false, val mtime: Long? = null, val error: String? = null, val pcArtist: String? = null)
 @Serializable data class MetadataSettings(val tmdb: Boolean = false, val plex: Boolean = false, val prefer: String = "plex", val ok: Boolean = true, val message: String? = null)
 @Serializable data class MatchResult(val tmdbId: Long, val title: String, val year: Int? = null, val summary: String? = null, val posterUrl: String? = null)
+/** What the PC knows about a video file and how it can convert it (GET /api/play/:id, agent 1.0.74+). */
+@Serializable data class PlayInfo(
+    val canConvert: Boolean = false, val webSafe: Boolean = false, val kbps: Int = 0, val hdr: Boolean = false,
+    val audio: List<PlayAudio> = emptyList(), val qualities: List<PlayQuality> = emptyList(), val subtitles: List<com.amosley.signal.core.Subtitle> = emptyList(),
+) {
+    /** The best quality that is no larger than [max] ("720"), or the smallest there is. */
+    fun atMost(max: String): PlayQuality? = qualities.firstOrNull { (it.id.toIntOrNull() ?: 0) <= (max.toIntOrNull() ?: Int.MAX_VALUE) } ?: qualities.lastOrNull()
+}
+@Serializable data class PlayAudio(val index: Int, val label: String, val language: String? = null)
+@Serializable data class PlayQuality(val id: String, val label: String, val kbps: Int = 0)
 @Serializable private data class MetadataBody(val tmdbKey: String? = null, val prefer: String? = null)
 @Serializable private data class MatchBody(val tmdbId: Long?)
 @Serializable private data class ApiSuggestion(val name: String, val why: String, val kind: String)
@@ -128,6 +138,8 @@ class AgentClient(private val http: OkHttpClient) {
     suspend fun setMatch(base: String, token: String, id: String, tmdbId: Long?) {
         call(base, "/api/match/$id", token, SignalJson.encodeToString(MatchBody.serializer(), MatchBody(tmdbId)).toRequestBody(jsonType), timeoutSec = 30)
     }
+
+    suspend fun playInfo(base: String, token: String, id: String): PlayInfo = SignalJson.decodeFromString(call(base, "/api/play/$id", token, timeoutSec = 60))
 
     suspend fun activity(base: String, token: String): List<ActivityItem> = SignalJson.decodeFromString(call(base, "/api/activity", token))
 

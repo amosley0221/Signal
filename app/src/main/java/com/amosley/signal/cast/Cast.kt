@@ -35,6 +35,8 @@ class CastOptionsProvider : OptionsProvider {
     override fun getAdditionalSessionProviders(context: Context): List<SessionProvider>? = null
 }
 
+const val HLS_MIME = "application/x-mpegURL"
+
 data class CastDevice(val id: String, val name: String, val description: String, val selected: Boolean)
 
 /** Discovers Cast devices (Chromecast / Google TV / Cast-enabled speakers) and manages the session. */
@@ -148,7 +150,11 @@ class CastOutput(private val session: CastSession) : RemoteOutput {
             .setStreamType(MediaInfo.STREAM_TYPE_BUFFERED)
             .setContentType(item.mime)
             .setMetadata(md)
-            .apply { if (item.durationMs > 0) setStreamDuration(item.durationMs) }
+            .apply {
+                if (item.durationMs > 0) setStreamDuration(item.durationMs)
+                // Video converted on the PC comes in fragmented-MP4 pieces, which Chromecast has to be told.
+                if (item.mime == HLS_MIME) setHlsVideoSegmentFormat(com.google.android.gms.cast.HlsVideoSegmentFormat.FMP4).setHlsSegmentFormat(com.google.android.gms.cast.HlsSegmentFormat.FMP4)
+            }
             .build()
         sawPlaying = false
         _state.value = RemoteState(positionMs = startMs, durationMs = item.durationMs, playing = play)

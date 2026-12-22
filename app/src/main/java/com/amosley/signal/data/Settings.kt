@@ -44,6 +44,8 @@ data class Settings(
     val themeMode: String = "system",
     /** Settings → Appearance: accent colour key (see Accent). */
     val accent: String = "lime",
+    /** Video from the PC on mobile data: "original", or the most it may be ("1080", "720", "480") by converting on the PC. */
+    val mobileVideo: String = "720",
     /** Movies and shows saved for later (ids), newest first. */
     val watchlist: List<String> = emptyList(),
     /** Discover: title id → when "Not tonight" was tapped. */

@@ -3,6 +3,17 @@
 Every release of Signal Player is listed here. The newest version is at the top.
 The GitHub release notes for each APK come from the matching section below.
 
+## [1.0.74] - 2026-12-22
+
+Your PC can now convert video while you watch, so everything plays on every device. **Update Signal Agent on the PC too** (Settings → PC sync).
+
+- **Videos your phone can't play now just play.** If a file's picture or sound isn't supported, the PC converts it on the fly and playback carries on from the same place.
+- **Smoother on mobile data.** Away from Wi-Fi, big videos are converted to 720p by default, so they start faster and use far less data. Change it in Settings → Video on mobile data.
+- **Quality, sound and subtitles in the player.** Tap "Original" at the top of a video to pick 1080p, 720p or 480p, another audio track, or a subtitle, including the ones inside the video file.
+- **Cast more to the TV.** Files a Chromecast can't play, such as many MKVs, are sent converted.
+- **DTS, TrueHD and Dolby sound** play on the phone without converting.
+- The PC uses its graphics card for this when it can (NVIDIA, Intel or AMD), and HDR movies are adjusted to look right on normal screens. Nothing is saved to the PC's disk.
+
 ## [1.0.73] - 2026-12-22
 
 The rest of the "Tiles" design.

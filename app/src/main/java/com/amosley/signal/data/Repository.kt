@@ -433,6 +433,17 @@ class Repository(val context: Context, val scope: CoroutineScope) {
         return AgentClient.mediaUrl(b, p.token, path)
     }
 
+    /** Null when the PC can't be reached or its agent is too old to convert video. */
+    suspend fun playInfo(id: String): PlayInfo? {
+        val p = pc ?: return null
+        val b = base() ?: return null
+        return runCatching { agent.playInfo(b, p.token, id) }.getOrNull()
+    }
+    private fun convertedPath(id: String, quality: String, audio: Int, startMs: Long) = "/api/hls/$id/index.m3u8?q=$quality&a=$audio&start=${startMs / 1000}"
+    fun convertedUrl(id: String, quality: String, audio: Int, startMs: Long): String? = remoteUrl(convertedPath(id, quality, audio, startMs))
+    /** The same for a TV, which reaches the PC over the home network. */
+    fun convertedTvUrl(id: String, quality: String, audio: Int): String? = speakerUrl(convertedPath(id, quality, audio, 0))
+
     fun streamUrl(id: String): String? = remoteUrl("/api/stream/$id")
     /** [version] (the song file's mtime) changes the URL when the file changes, so cached covers can be kept for good. */
     fun artUrl(id: String, kind: String = "cover", version: Long = 0): String? =

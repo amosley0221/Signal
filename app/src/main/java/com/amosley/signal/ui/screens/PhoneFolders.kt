@@ -149,6 +149,20 @@ fun SettingsScreen(c: Ctx) {
                     "Autoplay",
                     "When your album, playlist or queue ends, keep playing similar songs from your library: the same and related artists, similar genres and era. Turn it off or on from the queue too.",
                 ) { Toggle(c.settings.autoplay) { v -> c.hub.setAutoplay(v) } }
+                Spacer(Modifier.height(10.dp))
+                Text("Video on mobile data", style = T.row, color = C.Fg)
+                Spacer(Modifier.height(3.dp))
+                Text("Away from Wi-Fi, your PC converts videos to this size while you watch, so they start faster and use less data. You can change it for one video from the player.", style = T.ui(12.5.sp), color = C.Muted)
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("original" to "Original", "1080" to "1080p", "720" to "720p", "480" to "480p").forEach { (id, label) ->
+                        val on = c.settings.mobileVideo == id
+                        Box(
+                            Modifier.clip(CircleShape).background(if (on) C.Fg else C.Card)
+                                .clickable { c.repo.updateSettings { it.copy(mobileVideo = id) } }.padding(horizontal = 16.dp, vertical = 10.dp),
+                        ) { Text(label, style = T.ui(13.5.sp, 600), color = if (on) C.Bg else C.Fg) }
+                    }
+                }
                 Spacer(Modifier.height(22.dp))
                 Mono("Lyrics", color = C.Muted)
                 SettingRow(

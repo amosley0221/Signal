@@ -92,6 +92,18 @@ URLs in the catalogue are relative to the agent base URL; the app appends the to
   (`t` in seconds, float). Sources: `<file>.lrc` → embedded lyrics tag → none (`{"lines":[]}`).
   Translation from `<file>.en.lrc` if present.
 
+### Converting video while it plays (agent 1.0.74+)
+Needs ffmpeg + ffprobe on the PC (the Windows agent installs them itself).
+- `GET /api/play/:id` (movie, episode or music video) → `{"canConvert":true,"webSafe":false,"durationMs":7440000,"width":3840,"height":2160,
+  "hdr":true,"videoCodec":"hevc","container":"MKV","kbps":24000,"audio":[{"index":0,"label":"English · 5.1","language":"eng","codec":"eac3","channels":6,"default":true}],
+  "qualities":[{"id":"1080","label":"1080p","kbps":8192}],"subtitles":[{"id":"e0","language":"eng","label":"English","format":"vtt","url":"/api/subtitle/m1/e0"}]}`.
+  `webSafe` = browsers and Chromecast play the file as it is. `subtitles` are the text subtitles inside the file (converted to WebVTT on
+  first use, which reads the whole file). `{"canConvert":false}` when ffmpeg is missing or the file can't be read.
+- `GET /api/hls/:id/index.m3u8?q=1080|720|480&a=<audio index>&start=<seconds>` → an HLS playlist of the whole video: 4-second
+  fragmented-MP4 pieces, H.264 + stereo AAC, HDR mapped to normal brightness. `start` only says where playback will begin.
+  The piece addresses in it (`init.mp4`, `<n>.m4s`) carry the token. Pieces are made when asked for, in any order; seeking restarts
+  the conversion there. Nothing is written to disk, and an unused conversion stops after 90 seconds. These send `Access-Control-Allow-Origin: *`.
+
 ### Edits and sync
 - `POST /api/lyrics/:id` body `{"lrc":"[00:01.00]First line\n[00:03.50]Second line"}` → `{"ok":true}`.
   Writes `<song>.lrc` next to the file (an existing one is kept once as `<song>.lrc.bak`). Used by the phone's

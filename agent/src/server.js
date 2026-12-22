@@ -15,6 +15,7 @@ import { validateSetup, saveSetup } from './config.js';
 import { Plex } from './plex.js';
 import { PlexImages, IMAGE_WIDTHS, fetchTmdbImage } from './images.js';
 import { listFolders } from './desktop.js';
+import { Converter, QUALITIES, playlist, qualitiesFor } from './convert.js';
 
 const MAX_JSON = 1024 * 1024;
 
@@ -276,7 +277,68 @@ export function createServer(agent) {
     return sendFile(req, res, a.file, { headers: { 'Cache-Control': cache } });
   });
 
-  route('GET', '/api/subtitle/:videoId/:subId', (req, res, p) => {
+  // ---- converting video while it plays (src/convert.js) ----
+  // Cast receivers are web pages, so they may only read these with CORS allowed. Every address still needs the token.
+  const CORS = { 'Access-Control-Allow-Origin': '*' };
+  const VIDEO = new Set(['movie', 'episode', 'video']);
+  const videoItem = (id) => { const it = agent.catalog.get(id); return it && VIDEO.has(it.type) ? it : null; };
+  const versionOf = (it) => String(it.entry?.mtimeMs ?? it.entry?.mtime ?? '');
+  route('GET', '/api/play/:id', async (req, res, p) => {
+    const it = videoItem(p.id);
+    if (!it) return notFound(req, res);
+    if (!(await Converter.available())) return sendJson(req, res, 200, { canConvert: false });
+    try {
+      const { sar, subtitles, ...info } = await agent.converter.info(it.abs, versionOf(it));
+      return sendJson(req, res, 200, {
+        canConvert: info.durationMs > 0 && !!info.videoCodec, ...info, container: path.extname(it.abs).slice(1).toUpperCase(), qualities: qualitiesFor(info),
+        subtitles: subtitles.map((s) => ({ ...s, url: `/api/subtitle/${encodeURIComponent(p.id)}/${s.id}` })),
+      });
+    } catch (e) {
+      agent.log(`[convert] can't read ${path.basename(it.abs)}: ${e.message}`);
+      return sendJson(req, res, 200, { canConvert: false });
+    }
+  });
+  route('GET', '/api/hls/:id/:part', async (req, res, p, q) => {
+    const it = videoItem(p.id);
+    const quality = q.get('q') || '720';
+    const audio = Math.max(0, Number.parseInt(q.get('a') || '0', 10) || 0);
+    if (!it || !Object.hasOwn(QUALITIES, quality)) return notFound(req, res);
+    if (!(await Converter.available())) return sendJson(req, res, 409, { error: 'no_ffmpeg' });
+    if (p.part === 'index.m3u8') {
+      const info = await agent.converter.info(it.abs, versionOf(it));
+      if (!info.durationMs) return sendJson(req, res, 409, { error: 'unreadable' });
+      const token = /^Bearer\s+(.+)$/i.exec(req.headers.authorization || '')?.[1]?.trim() || q.get('token');
+      const body = Buffer.from(playlist(info.durationMs, `q=${quality}&a=${audio}&token=${encodeURIComponent(token)}`, Number(q.get('start')) || 0));
+      res.writeHead(200, { ...CORS, 'Content-Type': 'application/vnd.apple.mpegurl', 'Content-Length': body.length, 'Cache-Control': 'no-store' });
+      return res.end(body);
+    }
+    const seg = /^(\d+)\.m4s$/.exec(p.part);
+    if (!seg && p.part !== 'init.mp4') return notFound(req, res);
+    const gone = new AbortController();
+    res.once('close', () => gone.abort());
+    let body;
+    try {
+      const s = await agent.converter.session({ owner: req.device.id, file: it.abs, version: versionOf(it), quality, audio });
+      body = seg ? await s.getSegment(Number(seg[1]), gone.signal) : await s.getInit(Number(q.get('s')) || 0, gone.signal);
+    } catch (e) {
+      if (gone.signal.aborted) return undefined;
+      agent.log(`[convert] ${path.basename(it.abs)}: ${e.message}`);
+      return sendJson(req, res, 500, { error: 'convert_failed', message: e.message });
+    }
+    if (!body) return notFound(req, res);
+    res.writeHead(200, { ...CORS, 'Content-Type': 'video/mp4', 'Content-Length': body.length, 'Cache-Control': 'no-store' });
+    return res.end(body);
+  });
+
+  route('GET', '/api/subtitle/:videoId/:subId', async (req, res, p, q) => {
+    const it = videoItem(p.videoId);
+    const embedded = /^e(\d+)$/.exec(p.subId);
+    if (embedded) {
+      if (!it) return notFound(req, res);
+      const body = Buffer.from(await agent.converter.subtitle(it.abs, versionOf(it), Number(embedded[1])));
+      res.writeHead(200, { ...CORS, 'Content-Type': 'text/vtt; charset=utf-8', 'Content-Length': body.length });
+      return res.end(body);
+    }
     const f = agent.catalog.subtitle(p.videoId, p.subId);
     if (!f) return notFound(req, res);
     return sendFile(req, res, f);

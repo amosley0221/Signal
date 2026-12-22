@@ -1,5 +1,6 @@
 // The Agent: wires config, state, catalogue, Plex, HTTP server, mDNS and periodic rescans together.
 import { Tmdb } from './tmdb.js';
+import { Converter } from './convert.js';
 import { ensureFfmpeg } from './ffmpeg.js';
 import { setToolDir } from './util.js';
 import { saveMetadataSettings } from './config.js';
@@ -44,6 +45,8 @@ export class Agent {
     this.plex = this.#makePlex(config);
     this.tmdb = this.#makeTmdb(config);
     this.catalog = new Catalog({ config, state: this.state, activity: this.activity, plex: this.plex, meta: this.tmdb, log: this.log });
+    // Scans back off the disk while a video is being converted, as they do for songs.
+    this.converter = new Converter({ log: this.log, onRun: () => this.catalog.streamStarted(), onStop: () => this.catalog.streamEnded() });
     this.server = null;
     this.port = null;
     this.bonjour = null;
@@ -285,6 +288,7 @@ export class Agent {
     clearInterval(this.timer);
     clearInterval(this.deckTimer);
     this.updater.stop();
+    this.converter.stop();
     await this.reconfiguring;
     this.catalog.stopWatching();
     this.state.saveSoon.cancel();

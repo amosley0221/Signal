@@ -58,6 +58,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,6 +83,10 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import com.amosley.signal.data.PlayInfo
+import kotlinx.coroutines.launch
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -398,7 +403,8 @@ fun VideoScreen(c: Ctx, screen: Screen.Video) {
     val activity = context.findActivity()
     val app = c.app
     val player = remember(screen) {
-        ExoPlayer.Builder(context)
+        // The bundled decoders play DTS, TrueHD and Dolby sound that phones can't decode themselves.
+        ExoPlayer.Builder(context, androidx.media3.exoplayer.DefaultRenderersFactory(context).setExtensionRendererMode(androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON))
             .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, OkHttpDataSource.Factory(app.repo.http))))
             .setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000)
             .build()
@@ -423,21 +429,79 @@ fun VideoScreen(c: Ctx, screen: Screen.Video) {
     val casting = app.videoCast
     val fromPc = src.uri.scheme?.startsWith("http") == true
 
-    DisposableEffect(screen) {
-        app.hub.pause()
-        val item = MediaItem.Builder().setUri(src.uri).setMediaId(src.id)
-            .setSubtitleConfigurations(src.subtitles.mapNotNull { s ->
-                val url = c.repo.remoteUrl(s.url) ?: return@mapNotNull null
-                MediaItem.SubtitleConfiguration.Builder(Uri.parse(url))
+    val scope = rememberCoroutineScope()
+    // How it plays: null = the file as it is, else a size the PC converts it to while it plays.
+    var quality by remember(screen) { mutableStateOf<String?>(null) }
+    var audioIdx by remember(screen) { mutableStateOf<Int?>(null) }
+    var info by remember(screen) { mutableStateOf<PlayInfo?>(null) }
+    var note by remember(screen) { mutableStateOf<String?>(null) }
+    var options by remember(screen) { mutableStateOf(false) }
+    var tracks by remember(screen) { mutableStateOf(Tracks.EMPTY) }
+
+    fun load(q: String?, audio: Int?, atMs: Long) {
+        val url = q?.let { c.repo.convertedUrl(src.id, it, audio ?: 0, atMs) }
+        quality = if (url != null) q else null
+        audioIdx = audio
+        error = null
+        buffering = true
+        // Subtitles inside the file come along by themselves when it plays as it is; converted video needs them fetched.
+        val inside = if (url != null) info?.subtitles.orEmpty() else emptyList()
+        val item = MediaItem.Builder().setUri(url?.let(Uri::parse) ?: src.uri).setMediaId(src.id)
+            .apply { if (url != null) setMimeType(MimeTypes.APPLICATION_M3U8) }
+            .setSubtitleConfigurations((src.subtitles + inside).mapNotNull { s ->
+                val subUrl = c.repo.remoteUrl(s.url) ?: return@mapNotNull null
+                MediaItem.SubtitleConfiguration.Builder(Uri.parse(subUrl))
                     .setMimeType(if (s.format == "vtt" || s.url.endsWith(".vtt")) MimeTypes.TEXT_VTT else MimeTypes.APPLICATION_SUBRIP)
                     .setLanguage(s.language).setLabel(s.label)
-                    .setSelectionFlags(if (s == src.subtitles.first()) MC.SELECTION_FLAG_DEFAULT else 0)
+                    .setSelectionFlags(if (s == src.subtitles.firstOrNull()) MC.SELECTION_FLAG_DEFAULT else 0)
                     .build()
             })
             .build()
-        player.setMediaItem(item, src.startMs)
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().clearOverrides().build()
+        player.setMediaItem(item, atMs)
         player.prepare()
         player.play()
+    }
+    /** The phone can't play the file as it is: let the PC convert it. False when that isn't possible either. */
+    fun convertInstead(orElse: () -> Unit) {
+        if (!fromPc || quality != null) { orElse(); return }
+        val at = player.currentPosition.takeIf { it > 0 } ?: src.startMs
+        buffering = true
+        scope.launch {
+            val i = info ?: c.repo.playInfo(src.id)
+            info = i
+            val best = i?.takeIf { it.canConvert }?.qualities?.firstOrNull()
+            if (best == null) { buffering = false; orElse(); return@launch }
+            note = "This ${c.device} can't play the original, so ${c.pcName} converts it"
+            load(best.id, audioIdx, at)
+        }
+    }
+
+    // On mobile data, ask the PC first: a big file is converted down unless Settings says otherwise.
+    val metered = remember(screen) { fromPc && c.settings.mobileVideo != "original" && (context.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).isActiveNetworkMetered }
+    LaunchedEffect(screen) {
+        if (fromPc) info = c.repo.playInfo(src.id)
+        if (metered) {
+            val i = info?.takeIf { it.canConvert }
+            val q = i?.atMost(c.settings.mobileVideo)
+            if (q != null && (i.kbps == 0 || i.kbps > q.kbps * 1.3)) {
+                note = "Smaller on mobile data · change it in Settings"
+                load(q.id, null, src.startMs)
+            } else load(null, null, src.startMs)
+        }
+    }
+
+    // What a TV gets: the file itself when it can play it, otherwise the version converted by the PC.
+    LaunchedEffect(screen, info, quality, audioIdx) {
+        val i = info
+        val tvQuality = if (i?.canConvert == true && (!i.webSafe || quality != null)) quality ?: i.qualities.firstOrNull()?.id else null
+        val tvUrl = tvQuality?.takeIf { src.remoteUrl != null }?.let { c.repo.convertedTvUrl(src.id, it, audioIdx ?: 0) }
+        val url = tvUrl ?: src.remoteUrl ?: app.hub.localServer.urlFor(src.id, src.uri, "video/mp4")
+        app.currentVideoItem = url?.let { RemoteItem(it, src.title, null, null, null, if (tvUrl != null) com.amosley.signal.cast.HLS_MIME else "video/mp4", src.durationMs, isVideo = true) }
+    }
+
+    DisposableEffect(screen) {
+        app.hub.pause()
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 playing = isPlaying
@@ -446,6 +510,9 @@ fun VideoScreen(c: Ctx, screen: Screen.Video) {
             }
             override fun onPlayerError(e: androidx.media3.common.PlaybackException) {
                 buffering = false
+                app.videoStreaming = false
+                // 3xxx = the file couldn't be read, 4xxx = it couldn't be decoded, 5xxx = its sound couldn't be played.
+                if (e.errorCode in 3000..5999 && fromPc && quality == null) { convertInstead { error = "This ${c.device} can't play this video's format, and ${c.pcName} can't convert it." }; return }
                 error = when (e.errorCode) {
                     androidx.media3.common.PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
                     androidx.media3.common.PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
@@ -457,7 +524,12 @@ fun VideoScreen(c: Ctx, screen: Screen.Video) {
                     -> "Couldn't load this from ${c.pcName}. Check that it's on and reachable, then try again."
                     else -> "Can't play this · ${e.errorCodeName.removePrefix("ERROR_CODE_").lowercase().replace('_', ' ')}"
                 }
-                app.videoStreaming = false
+            }
+            override fun onTracksChanged(t: Tracks) {
+                tracks = t
+                // No error is raised for a picture or sound the phone can't decode: it just plays black or silent.
+                fun unplayable(type: Int) = t.groups.filter { it.type == type }.let { g -> g.isNotEmpty() && g.none { it.isSupported } }
+                if (quality == null && fromPc && (unplayable(MC.TRACK_TYPE_VIDEO) || unplayable(MC.TRACK_TYPE_AUDIO))) convertInstead {}
             }
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
@@ -470,9 +542,8 @@ fun VideoScreen(c: Ctx, screen: Screen.Video) {
             }
         }
         player.addListener(listener)
-        val castUrl = src.remoteUrl ?: app.hub.localServer.urlFor(src.id, src.uri, "video/mp4")
-        app.currentVideoItem = castUrl?.let { RemoteItem(it, src.title, null, null, null, "video/mp4", src.durationMs, isVideo = true) }
         app.videoPosition = { player.currentPosition }
+        if (!metered) load(null, null, src.startMs)
         onDispose {
             app.videoStreaming = false
             app.repo.reportProgress(src.id, player.currentPosition, player.duration.coerceAtLeast(dur))
@@ -626,11 +697,31 @@ fun VideoScreen(c: Ctx, screen: Screen.Video) {
                 onToggle = { toggle() },
                 onSeekBy = { seekBy(it) },
                 onSeek = { to -> if (casting != null) casting.seek(to) else player.seekTo(to) },
+                how = quality?.let { q -> info?.qualities?.firstOrNull { it.id == q }?.label ?: q } ?: "Original",
+                hasSubs = tracks.groups.any { it.type == MC.TRACK_TYPE_TEXT },
+                onOptions = { options = true },
                 onPip = {
                     activity?.enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build())
                 },
                 onFull = { full = !full },
                 onNext = src.next?.let { n -> { c.st.stack[c.st.stack.lastIndex] = n } },
+            )
+            if (options && !c.st.pip) PlayOptions(
+                info?.takeIf { it.canConvert && fromPc }, quality, tracks, audioIdx, onClose = { options = false },
+                onQuality = { q -> if (q != quality) { note = null; load(q, audioIdx, player.currentPosition) } },
+                onAudio = { i, group ->
+                    if (quality != null) load(quality, i, player.currentPosition)
+                    else if (group != null) {
+                        audioIdx = i
+                        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, 0)).build()
+                    }
+                },
+                subsOn = subs,
+                onSubtitle = { group ->
+                    subs = group != null
+                    if (group != null) player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                        .setTrackTypeDisabled(MC.TRACK_TYPE_TEXT, false).setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, 0)).build()
+                },
             )
         }
         if (!full && !c.st.pip) {
@@ -640,10 +731,11 @@ fun VideoScreen(c: Ctx, screen: Screen.Video) {
                         Text(src.title, style = T.ui(17.sp, 600))
                         Spacer(Modifier.height(4.dp))
                         Mono(
-                            listOfNotNull(resolutionLabel(src.width, src.height), if (src.subtitles.isNotEmpty()) "Subtitles" else null, "Direct play",
+                            listOfNotNull(resolutionLabel(src.width, src.height), if (src.subtitles.isNotEmpty()) "Subtitles" else null, quality?.let { q -> "Converted to ${info?.qualities?.firstOrNull { it.id == q }?.label ?: q}" } ?: "Original quality",
                                 if (src.origin == Origin.PHONE) "On this ${c.device}" else if (c.dlState(src.id) is DlState.Done) "Downloaded" else c.pcName).joinToString(" · "),
                             style = T.metaMono, color = C.Faint,
                         )
+                        note?.takeIf { quality != null }?.let { Spacer(Modifier.height(6.dp)); Text(it, style = T.ui(13.sp), color = C.Muted) }
                         Spacer(Modifier.height(6.dp))
                         Mono("Double-tap sides ±10 s · swipe left edge for brightness, right for volume", style = T.metaMono, color = C.Faint, maxLines = 2)
                     }
@@ -666,6 +758,50 @@ fun VideoScreen(c: Ctx, screen: Screen.Video) {
     }
 }
 
+/** Quality, sound and subtitle choices, over the video. */
+@Composable
+private fun PlayOptions(
+    info: PlayInfo?, quality: String?, tracks: Tracks, audioIdx: Int?, onClose: () -> Unit, onQuality: (String?) -> Unit, onAudio: (Int, Tracks.Group?) -> Unit,
+    subsOn: Boolean, onSubtitle: (Tracks.Group?) -> Unit,
+) {
+    @Composable fun Head(t: String) = Text(t, style = T.ui(12.5.sp, 600), color = Color.White.copy(alpha = 0.6f), modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 2.dp))
+    @Composable fun Choice(label: String, detail: String?, on: Boolean, click: () -> Unit) = Row(
+        Modifier.fillMaxWidth().clickable { click(); onClose() }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = T.ui(15.sp, if (on) 700 else 500), color = if (on) C.accent.textDark else Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        detail?.let { Text(it, style = T.ui(12.5.sp), color = Color.White.copy(alpha = 0.6f)) }
+    }
+    fun name(g: Tracks.Group, fallback: String): String {
+        val f = g.getTrackFormat(0)
+        return f.label ?: f.language?.takeIf { it != "und" }?.let { java.util.Locale.forLanguageTag(it).displayLanguage } ?: fallback
+    }
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onClose)) {
+        LazyColumn(Modifier.align(Alignment.CenterEnd).padding(10.dp).width(280.dp).clip(com.amosley.signal.ui.theme.Shapes.card).background(Color(0xF21A1A1F))) {
+            if (info != null) item {
+                Head("Quality")
+                Choice("Original", if (info.kbps > 0) "%.1f Mbps".format(info.kbps / 1000f) else null, quality == null) { onQuality(null) }
+                info.qualities.forEach { q -> Choice(q.label, "%.1f Mbps".format(q.kbps / 1000f), quality == q.id) { onQuality(q.id) } }
+            }
+            val sound = tracks.groups.filter { it.type == MC.TRACK_TYPE_AUDIO }
+            // Converted video carries one sound track; the PC's list has the others.
+            if (quality != null && (info?.audio?.size ?: 0) > 1) item {
+                Head("Sound")
+                info!!.audio.forEach { a -> Choice(a.label, null, a.index == (audioIdx ?: 0)) { onAudio(a.index, null) } }
+            } else if (quality == null && sound.size > 1) item {
+                Head("Sound")
+                sound.forEachIndexed { i, g -> Choice(info?.audio?.getOrNull(i)?.label ?: name(g, "Track ${i + 1}"), if (g.isSupported) null else "Not supported", g.isSelected) { onAudio(i, g) } }
+            }
+            val text = tracks.groups.filter { it.type == MC.TRACK_TYPE_TEXT && it.isSupported }
+            if (text.isNotEmpty()) item {
+                Head("Subtitles")
+                Choice("Off", null, !subsOn || text.none { it.isSelected }) { onSubtitle(null) }
+                text.forEachIndexed { i, g -> Choice(name(g, "Subtitles ${i + 1}"), null, subsOn && g.isSelected) { onSubtitle(g) } }
+            }
+            item { Spacer(Modifier.height(10.dp)) }
+        }
+    }
+}
+
 @Composable
 private fun OverlayIcon(icon: ImageVector, desc: String, size: Int = 40, onClick: () -> Unit) {
     Box(Modifier.size(size.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
@@ -677,17 +813,18 @@ private fun OverlayIcon(icon: ImageVector, desc: String, size: Int = 40, onClick
 private fun VideoOverlay(
     c: Ctx, src: VideoSource, pos: Long, dur: Long, playing: Boolean, full: Boolean, subs: Boolean, speed: Float, chapter: Chapter?, loading: Boolean,
     onBack: () -> Unit, onCast: () -> Unit, onSubs: () -> Unit, onSpeed: () -> Unit, onToggle: () -> Unit, onSeekBy: (Long) -> Unit,
-    onSeek: (Long) -> Unit, onPip: () -> Unit, onFull: () -> Unit, onNext: (() -> Unit)?,
+    onSeek: (Long) -> Unit, how: String, hasSubs: Boolean, onOptions: () -> Unit, onPip: () -> Unit, onFull: () -> Unit, onNext: (() -> Unit)?,
 ) {
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f))) {
         Row(Modifier.fillMaxWidth().padding(8.dp).align(Alignment.TopStart), verticalAlignment = Alignment.CenterVertically) {
             OverlayIcon(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = onBack)
             Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
                 Text(src.title, style = T.ui(14.sp, 600), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Mono(listOfNotNull(resolutionLabel(src.width, src.height), if (src.subtitles.isNotEmpty()) "Subtitles" else null, "Direct play", c.pcName).joinToString(" · "), style = T.metaMono, color = Color.White.copy(alpha = 0.7f))
+                Mono(listOfNotNull(resolutionLabel(src.width, src.height), if (src.subtitles.isNotEmpty()) "Subtitles" else null, if (src.origin == Origin.PHONE) "On this ${c.device}" else c.pcName).joinToString(" · "), style = T.metaMono, color = Color.White.copy(alpha = 0.7f))
             }
             OverlayIcon(Icons.Filled.Cast, "Cast", onClick = onCast)
-            if (src.subtitles.isNotEmpty()) Box(Modifier.clickable(onClick = onSubs).padding(8.dp)) { Mono(if (subs) "CC on" else "CC off", color = Color.White) }
+            Box(Modifier.clickable(onClick = onOptions).padding(8.dp)) { Mono(how, color = Color.White) }
+            if (hasSubs) Box(Modifier.clickable(onClick = onSubs).padding(8.dp)) { Mono(if (subs) "CC on" else "CC off", color = Color.White) }
             Box(Modifier.clickable(onClick = onSpeed).padding(8.dp)) { Mono("${if (speed % 1f == 0f) speed.toInt() else speed}×", color = Color.White) }
         }
         Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(28.dp)) {
