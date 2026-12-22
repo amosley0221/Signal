@@ -1,0 +1,254 @@
+import Network
+import Observation
+import Security
+import SwiftUI
+import UIKit
+
+/// The connection to the PC, the library, and the settings.
+@MainActor @Observable
+final class AppModel {
+    enum Phase: Equatable { case welcome, loading, ready, unreachable }
+
+    var phase: Phase = .welcome
+    var host: String { didSet { UserDefaults.standard.set(host, forKey: "host") } }
+    var pcName: String { didSet { UserDefaults.standard.set(pcName, forKey: "pcName") } }
+    var theme: String { didSet { UserDefaults.standard.set(theme, forKey: "theme") } }
+    var accentKey: String { didSet { UserDefaults.standard.set(accentKey, forKey: "accent") } }
+    private(set) var token: String?
+
+    private(set) var catalog = Catalog()
+    private(set) var albums: [Album] = []
+    private(set) var artists: [Artist] = []
+
+    init() {
+        let d = UserDefaults.standard
+        host = d.string(forKey: "host") ?? ""
+        pcName = d.string(forKey: "pcName") ?? "your PC"
+        theme = d.string(forKey: "theme") ?? "system"
+        accentKey = d.string(forKey: "accent") ?? "lime"
+        token = Keychain.read()
+        if token != nil, !host.isEmpty { phase = .loading }
+    }
+
+    // MARK: Talking to the agent
+
+    struct Failure: Error { let status: Int }
+
+    /// Accepts "192.168.1.20", "192.168.1.20:8765" or a pasted "http://…/app".
+    static func address(_ typed: String) -> String {
+        var s = typed.trimmingCharacters(in: .whitespaces)
+        if let r = s.range(of: "://") { s = String(s[r.upperBound...]) }
+        s = String(s.prefix { $0 != "/" })
+        return s.isEmpty || s.contains(":") ? s : s + ":8765"
+    }
+
+    func url(_ path: String, auth: Bool = true) -> URL? {
+        if path.hasPrefix("http") { return URL(string: path) }
+        var c = URLComponents(string: "http://\(host)\(path)")
+        if auth, let token {
+            let items = c?.queryItems ?? []
+            c?.queryItems = items + [URLQueryItem(name: "token", value: token)]
+        }
+        return c?.url
+    }
+
+    @discardableResult
+    func request(_ path: String, body: [String: Any]? = nil, timeout: TimeInterval = 20) async throws -> Data {
+        guard let url = url(path, auth: false) else { throw URLError(.badURL) }
+        var r = URLRequest(url: url, timeoutInterval: timeout)
+        if let token { r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        if let body {
+            r.httpMethod = "POST"
+            r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            r.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
+        let (data, response) = try await URLSession.shared.data(for: r)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 401, token != nil { disconnect() }
+        guard (200..<300).contains(status) else { throw Failure(status: status) }
+        return data
+    }
+
+    func get<T: Decodable>(_ type: T.Type, _ path: String, timeout: TimeInterval = 20) async throws -> T {
+        try JSONDecoder().decode(type, from: await request(path, timeout: timeout))
+    }
+
+    // MARK: Pairing
+
+    struct Info: Decodable { let name: String }
+    struct PairStart: Decodable { let requestId: String; let code: String }
+    struct PairStatus: Decodable { let status: String; var token: String? }
+
+    /// Shows a code through `onCode`, then waits until it's approved on the PC. Returns an explanation if it wasn't.
+    func pair(with typed: String, onCode: (String) -> Void) async -> String? {
+        host = Self.address(typed)
+        do {
+            pcName = try await get(Info.self, "/api/info", timeout: 8).name
+            let start = try JSONDecoder().decode(PairStart.self, from: await request("/api/pair/start", body: ["deviceName": UIDevice.current.name]))
+            onCode(start.code)
+            while !Task.isCancelled {
+                try await Task.sleep(for: .seconds(1.5))
+                // A missed check (the PC busy, Wi-Fi blinking) isn't the end of pairing.
+                guard let s = try? await get(PairStatus.self, "/api/pair/status/\(start.requestId)") else { continue }
+                switch s.status {
+                case "approved":
+                    guard let t = s.token else { continue }
+                    token = t
+                    Keychain.write(t)
+                    await load()
+                    return nil
+                case "denied": return "That wasn't approved on \(pcName)."
+                case "expired": return "That code ran out. Try again."
+                default: continue
+                }
+            }
+            return nil
+        } catch is CancellationError {
+            return nil
+        } catch {
+            return "Can't reach a PC at \(host). Check that Signal Agent is running and that you're on the same Wi-Fi, or that Tailscale is on."
+        }
+    }
+
+    #if DEBUG
+    func useForTesting(token t: String) { token = t; phase = .loading }
+    #endif
+
+    func disconnect() {
+        token = nil
+        Keychain.write(nil)
+        setCatalog(Catalog())
+        phase = .welcome
+    }
+
+    // MARK: Library
+
+    func load() async {
+        if catalog.tracks.isEmpty && catalog.movies.isEmpty && catalog.shows.isEmpty { phase = .loading }
+        do {
+            let data = try await request("/api/catalog", timeout: 60)
+            let c = try await Task.detached { try JSONDecoder().decode(Catalog.self, from: data) }.value
+            setCatalog(c)
+            phase = .ready
+        } catch {
+            if token != nil, phase != .ready { phase = .unreachable }
+        }
+    }
+
+    private func setCatalog(_ c: Catalog) {
+        catalog = c
+        albums = Dictionary(grouping: c.tracks.filter { $0.album != nil }, by: \.albumKey).map { key, ts in
+            let s = ts.sorted { ($0.disc ?? 1, $0.track ?? 999, $0.title) < ($1.disc ?? 1, $1.track ?? 999, $1.title) }
+            return Album(id: key, title: s[0].album!, artist: s[0].albumArtist ?? s[0].artist, year: s.compactMap(\.year).max(), tracks: s)
+        }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        artists = Dictionary(grouping: c.tracks.filter { $0.artist != nil }, by: { $0.artist!.lowercased() })
+            .map { Artist(id: $0, name: $1[0].artist!, tracks: $1) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    func movie(_ id: String) -> Movie? { catalog.movies.first { $0.id == id } }
+    func show(_ id: String) -> Show? { catalog.shows.first { $0.id == id } }
+
+    struct WatchCard: Identifiable {
+        let id: String
+        let title: String
+        let detail: String
+        let art: String?
+        let progress: Double
+        let at: Double
+    }
+
+    /// Movies part-way through, and each show's next episode, for 16 weeks after you last watched.
+    var continuing: [WatchCard] {
+        let oldest = Date().timeIntervalSince1970 * 1000 - 112 * 864e5
+        let movies = catalog.movies.filter(\.started).map {
+            WatchCard(id: $0.id, title: $0.title, detail: $0.left, art: $0.backdropUrl ?? $0.posterUrl, progress: $0.progress, at: $0.lastViewedAt ?? 0)
+        }
+        let shows = catalog.shows.compactMap { s -> WatchCard? in
+            guard let at = s.episodes.filter({ $0.watched == true || $0.started }).compactMap(\.lastViewedAt).max(), let e = s.next else { return nil }
+            return WatchCard(id: e.id, title: s.title, detail: "S\(e.season) E\(e.episode) · \(e.started ? e.left : e.title)", art: e.thumbUrl ?? s.backdropUrl ?? s.posterUrl, progress: e.progress, at: at)
+        }
+        return (movies + shows).filter { $0.at > oldest }.sorted { $0.at > $1.at }
+    }
+
+    /// Updates the screen at once and tells the PC, which shares it with your other devices.
+    func saveProgress(_ id: String, positionMs: Double, watched: Bool) {
+        if let i = catalog.movies.firstIndex(where: { $0.id == id }) {
+            catalog.movies[i].mark(positionMs: positionMs, watched: watched)
+        } else {
+            search: for s in catalog.shows.indices {
+                for n in catalog.shows[s].seasons.indices {
+                    if let e = catalog.shows[s].seasons[n].episodes.firstIndex(where: { $0.id == id }) {
+                        catalog.shows[s].seasons[n].episodes[e].mark(positionMs: positionMs, watched: watched)
+                        break search
+                    }
+                }
+            }
+        }
+        Task { try? await request("/api/progress", body: ["id": id, "positionMs": Int(positionMs), "watched": watched]) }
+    }
+}
+
+/// The pairing token, kept in the device's keychain.
+enum Keychain {
+    private static let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "signal.agent", kSecAttrAccount as String: "token"]
+
+    static func read() -> String? {
+        var out: CFTypeRef?
+        let q = query.merging([kSecReturnData as String: true]) { $1 }
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
+        return String(data: d, encoding: .utf8)
+    }
+
+    static func write(_ token: String?) {
+        SecItemDelete(query as CFDictionary)
+        guard let token else { return }
+        // Readable while locked, so music keeps going to the next song with the screen off.
+        let add = query.merging([kSecValueData as String: Data(token.utf8), kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock]) { $1 }
+        SecItemAdd(add as CFDictionary, nil)
+    }
+}
+
+/// Finds PCs running Signal Agent on the home network.
+@MainActor @Observable
+final class PCFinder {
+    struct PC: Identifiable, Hashable { let id: String; let address: String }
+    private(set) var found: [PC] = []
+    private var browser: NWBrowser?
+
+    func start() {
+        guard browser == nil else { return }
+        let b = NWBrowser(for: .bonjour(type: "_signal._tcp", domain: nil), using: .tcp)
+        b.browseResultsChangedHandler = { [weak self] results, _ in
+            Task { @MainActor in results.forEach { self?.resolve($0.endpoint) } }
+        }
+        b.start(queue: .main)
+        browser = b
+    }
+
+    func stop() { browser?.cancel(); browser = nil }
+
+    /// Bonjour gives a name; a short connection tells us the address behind it.
+    private func resolve(_ endpoint: NWEndpoint) {
+        guard case let .service(name, _, _, _) = endpoint, !found.contains(where: { $0.id == name }) else { return }
+        let tcp = NWParameters.tcp
+        (tcp.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options)?.version = .v4
+        let c = NWConnection(to: endpoint, using: tcp)
+        c.stateUpdateHandler = { [weak self] state in
+            switch state {
+            case .ready:
+                if case let .hostPort(host, port)? = c.currentPath?.remoteEndpoint {
+                    let ip = "\(host)".prefix { $0 != "%" }
+                    Task { @MainActor in
+                        guard let self, !self.found.contains(where: { $0.id == name }) else { return }
+                        self.found.append(PC(id: name, address: "\(ip):\(port)"))
+                    }
+                }
+                c.cancel()
+            case .failed, .waiting: c.cancel()
+            default: break
+            }
+        }
+        c.start(queue: .main)
+    }
+}

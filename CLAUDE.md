@@ -8,6 +8,8 @@
   - `cast/` Google Cast and Sonos (UPnP) outputs.
   - `ui/` Compose screens. Folded (<600 dp) = single column + mini player; unfolded = two panes.
 - `agent/` — Signal Agent, the Node.js server that runs on the PC. `npm test` inside `agent/`.
+- `ios/` — iPhone, iPad and iPhone Duo app (Swift, SwiftUI, no dependencies). See `ios/README.md`. It has its own version
+  (`MARKETING_VERSION` in the Xcode project) and isn't part of the Android release steps below.
 - `docs/API.md` — the HTTP contract between the app and the agent. Change both sides together.
 - `design/` — the original design handoff (HTML prototype + screenshots).
 
