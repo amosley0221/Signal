@@ -1,6 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { Agent } from '../src/agent.js';
@@ -51,6 +52,22 @@ before(async () => {
   const port = await agent.start({ port: 0, host: '127.0.0.1' });
   await agent.initialScan;
   base = `http://127.0.0.1:${port}`;
+});
+
+test('web app: files are public, the plain address opens it from other devices, the setup page stays local', async () => {
+  const page = await fetch(`${base}/app`);
+  assert.equal(page.status, 200);
+  assert.match(page.headers.get('content-security-policy'), /default-src 'self'/);
+  const html = await page.text();
+  for (const [, f] of html.matchAll(/(?:src|href)="(\/app\/[^"]+)"/g)) assert.equal((await fetch(base + f)).status, 200, f);
+  assert.equal((await fetch(`${base}/app/..%2fserver.js`)).status, 404);
+  assert.equal((await fetch(`${base}/app/constructor`)).status, 404);
+  assert.match(await (await fetch(`${base}/`)).text(), /Signal Agent/);
+  // Same address, but asked for by another name, as another device would.
+  const r = await new Promise((ok, no) => http.get(`${base}/`, { headers: { Host: '192.168.1.20:8765' } }, ok).on('error', no));
+  r.resume();
+  assert.equal(r.statusCode, 302);
+  assert.equal(r.headers.location, '/app');
 });
 
 after(async () => {

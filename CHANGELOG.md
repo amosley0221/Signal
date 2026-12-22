@@ -3,6 +3,16 @@
 Every release of Signal Player is listed here. The newest version is at the top.
 The GitHub release notes for each APK come from the matching section below.
 
+## [1.0.75] - 2026-12-22
+
+**Signal in any web browser.** Update Signal Agent on the PC, then open your PC's address in a browser on a laptop, tablet, iPhone or another computer, for example `http://192.168.1.20:8765`. The Signal Agent window shows the exact address.
+
+- Your whole library: Home with Continue watching, music with synced lyrics, movies, TV shows and search, in the same Tiles look with light mode and accent colours.
+- **Connect a browser once** by approving its code on the PC or on a phone that's already paired, the same way you pair a phone.
+- Videos the browser can't play are converted by the PC while you watch. Pick the quality, audio track and subtitles at the top of the video.
+- Watched marks and resume points are shared with the phone app, so you can stop on one and carry on on the other.
+- Away from home it works over Tailscale, with your PC's Tailscale address.
+
 ## [1.0.74] - 2026-12-22
 
 Your PC can now convert video while you watch, so everything plays on every device. **Update Signal Agent on the PC too** (Settings → PC sync).

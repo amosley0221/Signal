@@ -78,7 +78,7 @@ export function adminPage() {
   <h2>Pair requests</h2>
   <div id="pending"><div class="empty">No phones waiting. In Signal Player, open Sync → Pair with a PC.</div></div>
 
-  <h2>Connect your phone</h2>
+  <h2>Connect your devices</h2>
   <div class="card block" id="network"><div class="empty">…</div></div>
 
   <h2 id="setupTitle">Settings</h2>
@@ -307,6 +307,8 @@ function renderNetwork(s) {
   h += n.lan.length ? n.lan.map((a) => '<div class="addr">' + esc(a) + ':' + port + '</div>').join('') + '<div class="muted">At home, on the same Wi-Fi.</div>' : '<div class="muted">No network address found — is this PC connected to Wi-Fi or a network cable?</div>';
   if (n.tailscale.length) h += '<div style="margin-top:10px">' + n.tailscale.map((a) => '<div class="addr">' + esc(a) + ':' + port + '</div>').join('') + '<div class="muted">Tailscale address — works away from home when Tailscale is on, on the phone too.</div></div>';
   else h += '<div class="muted" style="margin-top:8px">Away from home: install Tailscale on this PC and your phone to get an address that works anywhere.</div>';
+  const links = n.lan.concat(n.tailscale).map((a) => '<div class="addr">http://' + esc(a) + ':' + port + '</div>').join('');
+  if (links) h += '<p style="margin-top:18px"><b>In a web browser</b> on another computer, tablet or phone, open one of these, then approve the code here:</p>' + links;
   $('network').innerHTML = h;
 }
 async function refresh() {

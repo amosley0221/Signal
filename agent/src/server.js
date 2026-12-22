@@ -15,6 +15,7 @@ import { validateSetup, saveSetup } from './config.js';
 import { Plex } from './plex.js';
 import { PlexImages, IMAGE_WIDTHS, fetchTmdbImage } from './images.js';
 import { listFolders } from './desktop.js';
+import { webFile, WEB_HEADERS } from './webapp.js';
 import { Converter, QUALITIES, playlist, qualitiesFor } from './convert.js';
 
 const MAX_JSON = 1024 * 1024;
@@ -129,6 +130,17 @@ export function createServer(agent) {
   }, { auth: false });
 
   route('GET', '/api/pair/status/:id', (req, res, p) => sendJson(req, res, 200, state.pairStatus(p.id)), { auth: false });
+
+  // ---- web app (its files hold nothing private; the library still needs pairing) ----
+  const sendWeb = (req, res, p) => {
+    const f = webFile(p.file || 'index.html');
+    if (!f) return notFound(req, res);
+    res.writeHead(200, { ...WEB_HEADERS, 'Content-Type': f.type, 'Content-Length': f.data.length });
+    return res.end(f.data);
+  };
+  route('GET', '/app', sendWeb, { auth: false });
+  route('GET', '/app/', sendWeb, { auth: false });
+  route('GET', '/app/:file', sendWeb, { auth: false });
 
   // ---- Signal's own movie & TV details (TMDB) ----
   route('GET', '/api/metadata', (req, res) => sendJson(req, res, 200, agent.metadataSettings()));
@@ -510,6 +522,8 @@ export function createServer(agent) {
       if (r.method !== req.method) continue;
       const params = Object.fromEntries(r.keys.map((k, i) => [k, m[i + 1]]));
       if (r.auth === 'admin') {
+        // From another device the plain address opens the web app; the setup page stays on this PC.
+        if (pathname === '/' && !(isLocal(req) && localHost(req))) { res.writeHead(302, { Location: '/app', 'Content-Length': 0 }); return res.end(); }
         if (!isLocal(req) || !localHost(req)) return sendJson(req, res, 403, { error: 'forbidden' });
         if (req.method !== 'GET' && req.headers['x-signal-admin'] !== '1') return sendJson(req, res, 403, { error: 'forbidden' });
       } else if (r.auth) {

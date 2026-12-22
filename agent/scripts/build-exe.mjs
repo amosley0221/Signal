@@ -53,6 +53,10 @@ async function smokeTest(cmd, args) {
     });
     const info = await (await fetch(`http://127.0.0.1:${port}/api/info`)).json();
     if (info.name !== 'SMOKE-TEST' || info.version !== APP_VERSION) throw new Error(`unexpected /api/info: ${JSON.stringify(info)}`);
+    for (const n of Object.keys(WEB)) {
+      const r = await fetch(`http://127.0.0.1:${port}/app/${n}`);
+      if (!r.ok || Buffer.from(await r.arrayBuffer()).toString('base64') !== WEB[n]) throw new Error(`web app file ${n} is wrong or missing`);
+    }
     console.log(`  OK — GET /api/info on port ${port}: ${JSON.stringify(info)}`);
   } catch (e) {
     console.error(out + logText());
@@ -76,6 +80,9 @@ const APP_VERSION = (() => {
   return pkg.version;
 })();
 const TRAY_PS1 = fs.readFileSync(path.join(AGENT_DIR, 'src', 'tray.ps1'), 'utf8');
+// The web app's files (src/webapp.js), as base64.
+const { WEB_FILES } = await import('../src/webapp.js');
+const WEB = Object.fromEntries(Object.keys(WEB_FILES).map((n) => [n, fs.readFileSync(n === 'hls.js' ? path.join(AGENT_DIR, 'node_modules', 'hls.js', 'dist', 'hls.light.min.js') : path.join(AGENT_DIR, 'src', 'web', n)).toString('base64')]));
 const step = (m) => console.log(`\n> ${m}`);
 
 const [major, minor] = process.versions.node.split('.').map(Number);
@@ -114,6 +121,7 @@ await esbuild.build({
     __SIGNAL_BUNDLED__: 'true',
     __SIGNAL_AGENT_VERSION__: JSON.stringify(APP_VERSION),
     __SIGNAL_TRAY_PS1__: JSON.stringify(TRAY_PS1),
+    __SIGNAL_WEB__: JSON.stringify(WEB),
   },
   banner: {
     js: [

@@ -14,6 +14,10 @@ requires the device token, sent either as header `Authorization: Bearer <token>`
 or as query parameter `?token=<token>` (used by Cast / Sonos receivers that cannot send headers).
 Unauthorized → `401 {"error":"unauthorized"}`.
 
+## Web app (agent 1.0.75+)
+`GET /app` serves the browser version of Signal (files in `agent/src/web`). It pairs like a phone and uses the same endpoints. `GET /` from
+another device redirects there; on the PC itself `/` is the setup page. The files are public, the library is not.
+
 ## Endpoints
 
 ### `GET /api/info`
