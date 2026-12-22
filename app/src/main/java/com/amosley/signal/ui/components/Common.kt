@@ -94,14 +94,17 @@ fun Art(
             val context = androidx.compose.ui.platform.LocalContext.current
             // PC art URLs contain the PC's current address (home or Tailscale) and the token: cache by the rest,
             // so a cover downloaded once is reused whichever way the phone reaches the PC.
-            val request = remember(model) {
-                val key = (model as? String)?.let(::stableArtKey)
-                if (key == null) model else coil.request.ImageRequest.Builder(context).data(model).diskCacheKey(key).memoryCacheKey(key).build()
-            }
+            val request = remember(model) { artRequest(context, model).build() }
             AsyncImage(model = request, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         }
         overlay()
     }
+}
+
+/** Request for a cover or poster; PC artwork is cached by its id, not by the PC's current address. */
+fun artRequest(context: android.content.Context, model: Any): coil.request.ImageRequest.Builder {
+    val key = (model as? String)?.let(::stableArtKey)
+    return coil.request.ImageRequest.Builder(context).data(model).apply { if (key != null) { diskCacheKey(key); memoryCacheKey(key) } }
 }
 
 /** "/api/art/<id>?kind=cover&v=…" without host and token, or null for other images. */
@@ -300,7 +303,7 @@ fun SongRow(
                 }
                 Spacer(Modifier.width(8.dp))
                 if (favorite) {
-                    Icon(Icons.Filled.Favorite, "Favorite", tint = C.Amber, modifier = Modifier.size(12.dp))
+                    Icon(Icons.Filled.Favorite, "Favorite", tint = C.AmberLine, modifier = Modifier.size(12.dp))
                     Spacer(Modifier.width(6.dp))
                 }
                 SourceDot(t.origin, dl)

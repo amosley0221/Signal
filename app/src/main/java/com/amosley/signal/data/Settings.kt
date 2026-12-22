@@ -44,6 +44,10 @@ data class Settings(
     val themeMode: String = "system",
     /** Settings → Appearance: accent colour key (see Accent). */
     val accent: String = "lime",
+    /** Movies and shows saved for later (ids), newest first. */
+    val watchlist: List<String> = emptyList(),
+    /** Discover: title id → when "Not tonight" was tapped. */
+    val discoverSkips: Map<String, Long> = emptyMap(),
     val recentSearches: List<String> = emptyList(),
     /** PC tracks added after this time with no artist show up in Import review. */
     val importReviewedAt: Long = 0,

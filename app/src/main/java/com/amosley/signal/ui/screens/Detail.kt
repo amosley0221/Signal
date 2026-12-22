@@ -72,8 +72,8 @@ import com.amosley.signal.ui.theme.C
 import com.amosley.signal.ui.theme.T
 
 @Composable
-fun BackButton(c: Ctx, modifier: Modifier = Modifier) {
-    SquareBtn(Icons.AutoMirrored.Filled.ArrowBack, modifier, size = 38.dp, bg = Color.Black.copy(alpha = 0.35f), tint = Color.White, desc = "Back") { c.st.back() }
+fun BackButton(c: Ctx, modifier: Modifier = Modifier, onArt: Boolean = false) {
+    SquareBtn(Icons.AutoMirrored.Filled.ArrowBack, modifier, size = 40.dp, bg = if (onArt) Color.Black.copy(alpha = 0.35f) else C.Card, tint = if (onArt) Color.White else C.Fg, desc = "Back") { c.st.back() }
 }
 
 /** Download-state button for a PC item: ↓ / spinner / ✓ (tap ✓ to remove the download). */
@@ -95,7 +95,7 @@ fun DlButton(c: Ctx, id: String, origin: Origin, size: Int = 34, onDownload: () 
             is DlState.Done -> SourceDot(origin, d, Modifier.size(16.dp))
             is DlState.Running -> Spinner(Modifier.size(16.dp), d.progress)
             is DlState.Queued -> Spinner(Modifier.size(16.dp))
-            else -> Icon(Icons.Filled.Download, "Download", tint = if (d is DlState.Failed) C.Amber else C.Muted, modifier = Modifier.size(18.dp))
+            else -> Icon(Icons.Filled.Download, "Download", tint = if (d is DlState.Failed) C.AmberLine else C.Muted, modifier = Modifier.size(18.dp))
         }
     }
 }
@@ -183,7 +183,7 @@ fun TrackRowNumbered(c: Ctx, t: Track, index: Int, list: List<Track>) {
                 Text(t.title, style = T.row, color = if (current) C.AmberText else C.Fg, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 if (c.isFavorite(t.id)) {
                     Spacer(Modifier.width(6.dp))
-                    Icon(Icons.Filled.Favorite, "Favorite", tint = C.Amber, modifier = Modifier.size(12.dp))
+                    Icon(Icons.Filled.Favorite, "Favorite", tint = C.AmberLine, modifier = Modifier.size(12.dp))
                 }
             }
             Spacer(Modifier.height(4.dp))
@@ -372,11 +372,11 @@ private fun CombineAlbumsCard(c: Ctx, album: com.amosley.signal.core.Album, othe
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     androidx.compose.foundation.text.BasicTextField(
                         name, { name = it }, singleLine = true,
-                        textStyle = T.ui(14.sp).copy(color = C.Fg), cursorBrush = androidx.compose.ui.graphics.SolidColor(C.Amber),
+                        textStyle = T.ui(14.sp).copy(color = C.Fg), cursorBrush = androidx.compose.ui.graphics.SolidColor(C.AmberLine),
                         modifier = Modifier.weight(1f).clip(com.amosley.signal.ui.theme.Shapes.pill).border(1.dp, C.HairStrong, com.amosley.signal.ui.theme.Shapes.pill).padding(horizontal = 10.dp, vertical = 9.dp),
                     )
                     Spacer(Modifier.width(8.dp))
-                    OutlineBtn("Combine", color = C.AmberText, border = C.Amber) {
+                    OutlineBtn("Combine", color = C.AmberText, border = C.AmberLine) {
                         if (name.isBlank()) return@OutlineBtn
                         c.repo.combineAlbums(listOf(album) + others, name)
                         c.st.stack.removeAt(c.st.stack.lastIndex)

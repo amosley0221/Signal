@@ -3,6 +3,18 @@
 Every release of Signal Player is listed here. The newest version is at the top.
 The GitHub release notes for each APK come from the matching section below.
 
+## [1.0.73] - 2026-12-22
+
+The rest of the "Tiles" design.
+
+- **Discover.** A new tab: swipe up through your own movies and shows you've never started, one full-screen card at a time. Play it, save it, look up the trailer on YouTube, send it to a TV, or tap "Not tonight" to hide it until tomorrow.
+- **Ask Signal.** Search now understands what you're in the mood for: "something short and funny", "scary, under 2 hours", "80s movies I haven't seen", "chill music", or "movies with" an actor. It works on your phone from your library's own details, with no online service. Searching for a title works as before.
+- **Now Playing, lyrics first.** Big lyrics on a background coloured from the album cover, with the translation under each line and all the controls in one bar at the bottom. Songs without lyrics show the cover large. "Up next" switches to the queue.
+- **Saved for later.** Tap the bookmark on a movie, a show or a Discover card and it appears in a row on Home.
+- **Unfolded screen.** A slim icon bar on the left for every section, Search and Settings, and a better use of the space on Home.
+- **Settings** moved out of the bottom bar to the gear at the top of Home, Music, Movies and TV Shows.
+- **Fixed:** "Wrong title? Fix match" was cut off on movie and show pages; thin lines, outlines and back buttons were too faint in light mode; messages over a video were hard to read in light mode; and the Cast button in the video player didn't open the list of TVs.
+
 ## [1.0.72] - 2026-12-22
 
 A new look for Signal, based on the "Tiles" design.

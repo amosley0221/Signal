@@ -44,7 +44,11 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.amosley.signal.core.Ask
 import com.amosley.signal.core.Search
+import com.amosley.signal.ui.components.FilledBtn
+import androidx.compose.foundation.background
+import androidx.compose.material.icons.filled.PlayArrow
 import com.amosley.signal.ui.Ctx
 import com.amosley.signal.ui.Screen
 import com.amosley.signal.ui.Sheet
@@ -65,15 +69,18 @@ fun SearchScreen(c: Ctx) {
     val results = remember(q, c.lib, c.playlists, lyrics) {
         Search.run(q, c.lib.tracks, c.lib.albums, c.playlists, c.lib.videos, c.lib.movies, c.lib.shows, lyrics.mapValues { it.value.lines })
     }
+    // "Something short and funny": a request rather than a title. Its picks come above the plain search results.
+    val ask = remember(q, c.lib) { Ask.parse(q, c.lib.movies, c.lib.shows, c.lib.tracks, java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)) }
+    val picks = remember(ask, c.lib) { ask?.let { Ask.run(it, c.lib.movies, c.lib.shows, c.lib.tracks) } }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             BackButton(c)
             Spacer(Modifier.width(10.dp))
-            Row(Modifier.weight(1f).height(44.dp).clip(com.amosley.signal.ui.theme.Shapes.pill).border(1.dp, C.HairStrong, com.amosley.signal.ui.theme.Shapes.pill).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).height(48.dp).clip(com.amosley.signal.ui.theme.Shapes.pill).background(C.Card).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
-                    if (q.isEmpty()) Text("Songs, artists, lyrics, movies, episodes…", style = T.ui(14.5.sp), color = C.Faint, maxLines = 1)
+                    if (q.isEmpty()) Text("A title, a lyric, or what you're in the mood for", style = T.ui(14.5.sp), color = C.Faint, maxLines = 1)
                     BasicTextField(
-                        q, { c.st.query = it }, singleLine = true, textStyle = T.ui(14.5.sp, color = C.Fg), cursorBrush = SolidColor(C.Amber),
+                        q, { c.st.query = it }, singleLine = true, textStyle = T.ui(14.5.sp, color = C.Fg), cursorBrush = SolidColor(C.AmberLine),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { c.repo.addRecentSearch(q) }),
                         modifier = Modifier.fillMaxWidth().focusRequester(focus),
@@ -84,6 +91,14 @@ fun SearchScreen(c: Ctx) {
         }
         if (q.isBlank()) {
             Column(Modifier.padding(horizontal = 20.dp)) {
+                Mono("Ask Signal", color = C.Muted)
+                Spacer(Modifier.height(8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Ask.EXAMPLES.forEach { e ->
+                        Box(Modifier.clip(com.amosley.signal.ui.theme.Shapes.pill).background(C.Card).clickable { c.st.query = e }.padding(horizontal = 14.dp, vertical = 9.dp)) { Text(e, style = T.ui(13.5.sp, 500)) }
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
                 if (c.settings.recentSearches.isNotEmpty()) {
                     Mono("Recent", color = C.Muted)
                     Spacer(Modifier.height(8.dp))
@@ -103,8 +118,37 @@ fun SearchScreen(c: Ctx) {
             return
         }
         LazyColumn(Modifier.fillMaxSize()) {
-            item { Mono("${results.total} results for \"$q\"", color = C.Muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) }
-            if (results.total == 0) item { Mono("Nothing on the phone or ${c.pcName} matches", color = C.Faint, modifier = Modifier.padding(20.dp)) }
+            if (ask != null && picks != null) {
+                item(key = "ask-head") {
+                    Column(Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
+                        Text(if (picks.total == 0) "Nothing in your library fits" else "${picks.total} that fit", style = T.ui(22.sp, 700))
+                        Text(Ask.describe(ask), style = T.ui(13.5.sp), color = C.Muted)
+                    }
+                }
+                if (picks.movies.isNotEmpty()) item(key = "ask-m") { MovieRow(c, "Movies", picks.movies) }
+                if (picks.shows.isNotEmpty()) item(key = "ask-s") { ShowRow(c, "Shows", picks.shows) }
+                if (picks.songs.isNotEmpty()) {
+                    item(key = "ask-play") {
+                        Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp)) {
+                            FilledBtn("Play all ${picks.songs.size}", icon = Icons.Filled.PlayArrow, bg = C.Amber, fg = C.OnAmber) { c.hub.playList(picks.songs, 0) }
+                        }
+                    }
+                    items(picks.songs, key = { "ask-${it.id}" }) { t ->
+                        Row(Modifier.fillMaxWidth().clickable { c.hub.playList(picks.songs, picks.songs.indexOf(t)) }.padding(horizontal = 20.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Art(t.albumKey + t.title, c.art(t), Modifier.size(44.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(t.title, style = T.row, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(listOfNotNull(t.artist, t.genres.firstOrNull()).joinToString(" · "), style = T.ui(12.5.sp), color = C.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Icon(Icons.Filled.MoreHoriz, "More", tint = C.Muted, modifier = Modifier.size(32.dp).clickable { c.st.sheet = Sheet.Actions(t.id) }.padding(6.dp))
+                        }
+                    }
+                }
+                if (results.total > 0) item(key = "ask-also") { Spacer(Modifier.height(18.dp)) }
+            }
+            if (ask == null || results.total > 0) item { Mono("${results.total} results for \"$q\"", color = C.Muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) }
+            if (results.total == 0 && ask == null) item { Mono("Nothing on the phone or ${c.pcName} matches", color = C.Faint, modifier = Modifier.padding(20.dp)) }
             group("Songs", results.songs.isNotEmpty())
             items(results.songs, key = { "s-${it.id}" }) { t ->
                 Row(Modifier.fillMaxWidth().clickable { c.repo.addRecentSearch(q); c.hub.playList(results.songs, results.songs.indexOf(t)) }.padding(horizontal = 20.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {

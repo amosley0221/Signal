@@ -8,7 +8,7 @@ import androidx.lifecycle.ViewModel
 import com.amosley.signal.SignalApp
 import com.amosley.signal.core.Track
 
-enum class Section(val label: String) { HOME("Home"), MUSIC("Music"), MOVIES("Movies"), TV("TV Shows"), SETTINGS("Settings") }
+enum class Section(val label: String) { HOME("Home"), DISCOVER("Discover"), MUSIC("Music"), MOVIES("Movies"), TV("TV Shows"), SETTINGS("Settings") }
 
 enum class MusicTab(val label: String) {
     RECENT("Recently Added"), SONGS("Songs"), ALBUMS("Albums"), ARTISTS("Artists"), PLAYLISTS("Playlists"), VIDEOS("Music Videos"), STORE("Store")
@@ -81,7 +81,10 @@ class AppState : ViewModel() {
     var tvGenre by mutableStateOf<String?>(null)
     val stack = mutableStateListOf<Screen>(Screen.Library)
     var sheet by mutableStateOf<Sheet?>(null)
-    var showLyrics by mutableStateOf(false)
+    /** Now Playing shows lyrics (or the cover when there are none); false shows the queue. */
+    var showLyrics by mutableStateOf(true)
+    /** Changes the order of Discover ("Shuffle again"). */
+    var discoverSeed by mutableStateOf(0L)
     var query by mutableStateOf("")
     var toast by mutableStateOf<String?>(null)
     var season by mutableStateOf<Int?>(null)

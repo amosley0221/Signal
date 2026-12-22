@@ -98,8 +98,7 @@ fun SheetHost(c: Ctx) {
             return
         }
         Box(
-            Modifier.fillMaxSize().background(C.Bg).windowInsetsPadding(WindowInsets.statusBars).windowInsetsPadding(WindowInsets.navigationBars)
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
+            Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
         ) { NowPlayingContent(c, pane = false) }
         return
     }
@@ -126,7 +125,7 @@ fun SheetHost(c: Ctx) {
             Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(top = if (c.unfolded) 0.dp else 48.dp),
         ) {
         Column(
-            shape.background(C.Surface).imePadding()
+            shape.clip(if (c.unfolded) com.amosley.signal.ui.theme.Shapes.tile else androidx.compose.foundation.shape.RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(C.Surface).imePadding()
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                 .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 24.dp),
         ) {
@@ -170,7 +169,7 @@ private fun SheetHeader(title: String, sub: String? = null, action: String, onAc
 fun Field(value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().height(44.dp).clip(com.amosley.signal.ui.theme.Shapes.box).border(1.dp, C.HairStrong, com.amosley.signal.ui.theme.Shapes.box).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
         if (value.isEmpty()) Text(placeholder, style = T.ui(14.sp), color = C.Faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        BasicTextField(value, onChange, textStyle = T.ui(14.sp, color = C.Fg), singleLine = true, cursorBrush = SolidColor(C.Amber), modifier = Modifier.fillMaxWidth())
+        BasicTextField(value, onChange, textStyle = T.ui(14.sp, color = C.Fg), singleLine = true, cursorBrush = SolidColor(C.AmberLine), modifier = Modifier.fillMaxWidth())
     }
 }
 
@@ -321,7 +320,7 @@ private fun LabeledField(label: String, value: String, hint: String = "", onChan
 
 @Composable
 private fun EnabledOutlineBtn(text: String, enabled: Boolean, onClick: () -> Unit) {
-    Box(Modifier.alpha(if (enabled) 1f else 0.4f)) { OutlineBtn(text, color = C.AmberText, border = C.Amber) { if (enabled) onClick() } }
+    Box(Modifier.alpha(if (enabled) 1f else 0.4f)) { OutlineBtn(text, color = C.AmberText, border = C.AmberLine) { if (enabled) onClick() } }
 }
 
 // ---- Batch fix ----------------------------------------------------------------------------------
@@ -439,7 +438,7 @@ private fun ColumnScope.ActionsSheet(c: Ctx, trackId: String) {
         }
     }
     Hairline()
-    ActionRow(if (c.isFavorite(t.id)) "Remove from Favorites" else "Add to Favorites", if (c.isFavorite(t.id)) "♥" else "♡", hintColor = C.Amber) {
+    ActionRow(if (c.isFavorite(t.id)) "Remove from Favorites" else "Add to Favorites", if (c.isFavorite(t.id)) "♥" else "♡", hintColor = C.AmberLine) {
         c.toggleFavorite(t); c.st.sheet = null
     }
     ActionRow("Play next", "Top of queue") { c.hub.playNext(t); c.st.sheet = null }
@@ -675,7 +674,7 @@ private fun ColumnScope.CastSheet(c: Ctx, video: Boolean) {
                     value = c.st.sonosVolume.toFloat(), onValueChange = { c.st.sonosVolume = it.roundToInt() },
                     onValueChangeFinished = { app.hub.setRemoteVolume(c.st.sonosVolume) },
                     valueRange = 0f..100f,
-                    colors = SliderDefaults.colors(thumbColor = C.Amber, activeTrackColor = C.Amber, inactiveTrackColor = C.HairStrong),
+                    colors = SliderDefaults.colors(thumbColor = C.AmberLine, activeTrackColor = C.AmberLine, inactiveTrackColor = C.HairStrong),
                 )
                 // Grouped: each room also gets its own slider (the group slider above moves them all together).
                 val groupRooms = listOf(activeSonos.room) + rooms.filter { it.uuid in c.st.sonosGroup }
@@ -749,7 +748,7 @@ private fun SonosByIp(c: Ctx) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             BasicTextField(
                 ip, { ip = it.filter { ch -> ch.isDigit() || ch == '.' } }, singleLine = true,
-                textStyle = T.ui(15.sp).copy(color = C.Fg), cursorBrush = SolidColor(C.Amber),
+                textStyle = T.ui(15.sp).copy(color = C.Fg), cursorBrush = SolidColor(C.AmberLine),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.weight(1f).clip(com.amosley.signal.ui.theme.Shapes.pill).border(1.dp, C.HairStrong, com.amosley.signal.ui.theme.Shapes.pill).padding(horizontal = 10.dp, vertical = 9.dp),
                 decorationBox = { inner -> if (ip.isEmpty()) Text("192.168.1.50", style = T.ui(15.sp), color = C.Faint); inner() },
@@ -854,7 +853,7 @@ private fun ColumnScope.EqSheet(c: Ctx) {
                     onValueChangeFinished = { save(enabled = true) },
                     valueRange = -Eq.MAX_DB..Eq.MAX_DB, modifier = Modifier.weight(1f),
                     colors = SliderDefaults.colors(
-                        thumbColor = if (on) C.Amber else C.Muted, activeTrackColor = C.HairStrong, inactiveTrackColor = C.HairStrong,
+                        thumbColor = if (on) C.AmberLine else C.Muted, activeTrackColor = C.HairStrong, inactiveTrackColor = C.HairStrong,
                     ),
                 )
                 val g = gains[i]
@@ -912,7 +911,7 @@ private fun ToneLevel(label: String, value: Int, onChange: (Int) -> Unit, onDone
         Slider(
             value = value.toFloat(), onValueChange = { onChange(it.roundToInt()) }, onValueChangeFinished = { onDone(value) },
             valueRange = -10f..10f, steps = 19, modifier = Modifier.weight(1f),
-            colors = SliderDefaults.colors(thumbColor = C.Amber, activeTrackColor = C.HairStrong, inactiveTrackColor = C.HairStrong, activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent),
+            colors = SliderDefaults.colors(thumbColor = C.AmberLine, activeTrackColor = C.HairStrong, inactiveTrackColor = C.HairStrong, activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent),
         )
         Mono((if (value > 0) "+" else "") + value, style = T.metaMono, color = if (value == 0) C.Faint else C.Fg, modifier = Modifier.width(36.dp).padding(start = 8.dp))
     }

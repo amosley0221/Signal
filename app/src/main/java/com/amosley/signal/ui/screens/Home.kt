@@ -69,10 +69,21 @@ fun LazyListScope.homeTiles(c: Ctx) {
     val cont = Watching.continueWatching(c.lib.movies, c.lib.shows, c.lib.plexContinue, mine = c.lib.watchedInSignal)
     val next = Watching.upNext(c.lib.shows, c.lib.plexContinue, mine = c.lib.watchedInSignal)
     val hero = cont.firstOrNull() ?: next.firstOrNull()
-    if (hero != null) item(key = "home-hero") {
-        Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) { ContinueTile(c, hero, resuming = hero in cont) }
+    // The whole unfolded screen: the big tile with the two small ones stacked beside it.
+    val wide = c.unfolded && c.st.screen is Screen.Library && !c.st.nowPlayingPane
+    if (hero != null && wide) item(key = "home-wide") {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).height(340.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ContinueTile(c, hero, resuming = hero in cont, Modifier.weight(1.8f).fillMaxHeight())
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                PlayingTile(c, Modifier.weight(1f).fillMaxWidth())
+                NewTile(c, Modifier.weight(1f).fillMaxWidth())
+            }
+        }
     }
-    item(key = "home-pair") {
+    if (hero != null && !wide) item(key = "home-hero") {
+        Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) { ContinueTile(c, hero, resuming = hero in cont, Modifier.fillMaxWidth().aspectRatio(16f / 11f)) }
+    }
+    if (hero == null || !wide) item(key = "home-pair") {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).height(170.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             PlayingTile(c, Modifier.weight(1f).fillMaxHeight())
             NewTile(c, Modifier.weight(1f).fillMaxHeight())
@@ -83,6 +94,10 @@ fun LazyListScope.homeTiles(c: Ctx) {
     if (moreCont.isNotEmpty()) item(key = "home-cont") { WatchRow(c, "Continue watching", moreCont) }
     val moreNext = next.filter { it != hero }
     if (moreNext.isNotEmpty()) item(key = "home-next") { WatchRow(c, "Up next", moreNext) }
+    val saved = c.settings.watchlist.mapNotNull { id ->
+        c.lib.movie(id)?.let { com.amosley.signal.core.DiscoverItem(movie = it) } ?: c.lib.shows.firstOrNull { it.id == id }?.let { com.amosley.signal.core.DiscoverItem(show = it) }
+    }
+    if (saved.isNotEmpty()) item(key = "home-saved") { SavedRow(c, saved) }
     val recent = Watching.recentMovies(c.lib.movies)
     if (recent.isNotEmpty()) item(key = "home-recent") {
         MovieRow(c, "Recently added movies", recent) { c.st.goSection(Section.MOVIES) }
@@ -97,7 +112,8 @@ private fun HomeHeader(c: Ctx) {
                 Text(partOfDay(), style = T.ui(13.sp, 500), color = C.Muted)
                 Text("What's on?", style = T.ui(34.sp, 700, (-0.03).em), color = C.Fg)
             }
-            Box(
+            // Unfolded, Settings is in the icon bar.
+            if (!c.unfolded) Box(
                 Modifier.size(42.dp).clip(CircleShape).background(C.Card).clickable { c.st.push(Screen.Settings) },
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.Filled.Settings, "Settings", tint = C.Fg, modifier = Modifier.size(20.dp)) }
@@ -110,14 +126,14 @@ private fun HomeHeader(c: Ctx) {
         ) {
             Icon(Icons.Filled.Search, null, tint = C.Muted, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(10.dp))
-            Text("Search songs, movies and shows", style = T.ui(15.sp, 500), color = C.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("Ask Signal: something short and funny", style = T.ui(15.sp, 500), color = C.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
 /** The big tile: the movie or episode you were in the middle of (or the next episode). */
 @Composable
-private fun ContinueTile(c: Ctx, w: WatchItem, resuming: Boolean) {
+private fun ContinueTile(c: Ctx, w: WatchItem, resuming: Boolean, modifier: Modifier) {
     val ep = w.episode
     val show = w.show
     val mv = w.movie
@@ -132,7 +148,7 @@ private fun ContinueTile(c: Ctx, w: WatchItem, resuming: Boolean) {
         if (resuming && w.offsetMs > 0) append("${Fmt.runtime(left)} left") else append(ep?.title ?: mv?.year?.toString() ?: "")
     }
     Box(
-        Modifier.fillMaxWidth().aspectRatio(16f / 11f).clip(Shapes.tile).clickable {
+        modifier.clip(Shapes.tile).clickable {
             if (ep != null) c.st.push(Screen.Video(ep.id, VideoKind.EPISODE, show?.id)) else if (mv != null) c.st.push(Screen.Video(mv.id, VideoKind.MOVIE))
         },
     ) {
@@ -157,6 +173,30 @@ private fun ContinueTile(c: Ctx, w: WatchItem, resuming: Boolean) {
             Spacer(Modifier.width(12.dp))
             Box(Modifier.size(54.dp).clip(CircleShape).background(C.Amber), contentAlignment = Alignment.Center) {
                 Icon(Icons.Filled.PlayArrow, "Play", tint = C.OnAmber, modifier = Modifier.size(30.dp))
+            }
+        }
+    }
+}
+
+/** Movies and shows saved for later (Discover, or the bookmark on their page). */
+@Composable
+private fun SavedRow(c: Ctx, items: List<com.amosley.signal.core.DiscoverItem>) {
+    val w = if (c.unfolded) 150.dp else 112.dp
+    Column(Modifier.padding(top = 14.dp)) {
+        com.amosley.signal.ui.components.Mono("Saved for later", color = C.Muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+        androidx.compose.foundation.lazy.LazyRow(
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(items.size, key = { items[it].id }) { n ->
+                val it = items[n]
+                Column(Modifier.width(w).clickable {
+                    if (it.movie != null) c.st.push(Screen.MoviePage(it.id)) else { c.st.season = null; c.st.push(Screen.ShowPage(it.id)) }
+                }) {
+                    Art(it.title, (it.movie?.posterUrl ?: it.show?.posterUrl)?.let { u -> c.repo.remoteUrl(u) }, Modifier.fillMaxWidth().aspectRatio(2f / 3f))
+                    Spacer(Modifier.height(6.dp))
+                    Text(it.title, style = T.ui(12.5.sp, 600), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text((it.movie?.year ?: it.show?.year)?.toString() ?: "", style = T.ui(11.5.sp), color = C.Muted, maxLines = 1)
+                }
             }
         }
     }

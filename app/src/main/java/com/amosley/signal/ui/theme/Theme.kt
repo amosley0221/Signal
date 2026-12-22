@@ -92,6 +92,8 @@ object C {
     /** Text and icons in the accent colour, readable on [Bg]. */
     val AmberText get() = if (palette.light) accent.textLight else accent.textDark
     val OnAmber get() = accent.on
+    /** The accent as a thin line, outline or small icon on the page: darker in light mode, where the fill colour is too faint. */
+    val AmberLine get() = if (palette.light) accent.textLight else accent.fill
     val AmberTint get() = accent.fill.copy(alpha = if (palette.light) 0.24f else 0.16f)
     val Green get() = palette.green
     val OnGreen get() = palette.onGreen
@@ -106,13 +108,6 @@ object Shapes {
     val tile = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)
     val art = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
     val small = androidx.compose.foundation.shape.RoundedCornerShape(6.dp)
-}
-
-/** Corner radii of the tile look. */
-object Radius {
-    val tile = 24.dp
-    val card = 20.dp
-    val art = 12.dp
 }
 
 @OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
@@ -152,8 +147,8 @@ object T {
     val label = mono(11.sp, 500, 0.12.em)
     val metaMono = mono(10.5.sp, 500, 0.07.em)
     val badge = mono(9.5.sp, 600, 0.08.em)
-    val lyric = ui(20.sp, 500, (-0.02).em, lineHeight = 24.sp)
-    val lyricTr = ui(14.sp, 400, lineHeight = 18.sp)
+    val lyric = ui(27.sp, 700, (-0.02).em, lineHeight = 33.sp)
+    val lyricTr = ui(16.sp, 500, lineHeight = 22.sp)
 }
 
 @Composable

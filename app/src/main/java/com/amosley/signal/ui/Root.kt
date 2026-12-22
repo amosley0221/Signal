@@ -38,6 +38,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Tv
@@ -56,7 +58,6 @@ import com.amosley.signal.data.LibraryView
 import com.amosley.signal.data.PcStatus
 import com.amosley.signal.data.Settings
 import com.amosley.signal.playback.PlayerUi
-import com.amosley.signal.ui.components.Mono
 import com.amosley.signal.ui.screens.ActivityScreen
 import com.amosley.signal.ui.screens.AlbumScreen
 import com.amosley.signal.ui.screens.ArtistScreen
@@ -172,7 +173,8 @@ fun SignalRoot(st: AppState) {
             unfolded -> Unfolded(c)
             else -> Folded(c)
         }
-        if (screen !is Screen.Video) SheetHost(c)
+        // Over a video only the TV picker opens (from its Cast button, or "On TV" in Discover).
+        if (screen !is Screen.Video || st.sheet is Sheet.Cast) SheetHost(c)
         AnimatedVisibility(
             visible = st.toast != null, enter = fadeIn(), exit = fadeOut(),
             modifier = Modifier.align(Alignment.TopCenter).padding(top = 56.dp),
@@ -223,6 +225,7 @@ private fun Folded(c: Ctx) {
 private fun Unfolded(c: Ctx) {
     val screen = c.st.screen
     Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars).windowInsetsPadding(WindowInsets.navigationBars)) {
+        IconRail(c)
         if (screen is Screen.Search) {
             Box(Modifier.weight(1f).fillMaxHeight()) { SearchScreen(c) }
             return@Row
@@ -232,7 +235,7 @@ private fun Unfolded(c: Ctx) {
         // The library stays in the same place in both cases, so its scroll position is kept.
         val split = screen !is Screen.Library || c.st.nowPlayingPane
         Column(
-            (if (split) Modifier.width(360.dp) else Modifier.weight(1f)).fillMaxHeight().drawBehind {
+            (if (split) Modifier.width(340.dp) else Modifier.weight(1f)).fillMaxHeight().drawBehind {
                 if (split) drawRect(C.Hair, Offset(size.width - 1.dp.toPx(), 0f), Size(1.dp.toPx(), size.height))
             },
         ) {
@@ -256,7 +259,7 @@ private fun BottomNav(c: Ctx) {
                 .border(1.dp, C.Hair, com.amosley.signal.ui.theme.Shapes.pill).padding(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Section.entries.forEach { s ->
+            DOCK.forEach { s ->
                 val active = c.st.section == s
                 Row(
                     Modifier
@@ -279,8 +282,41 @@ private fun BottomNav(c: Ctx) {
     }
 }
 
+/** Settings has no place in the bar: it's the gear at the top of Home and each library page. */
+private val DOCK = listOf(Section.HOME, Section.DISCOVER, Section.MUSIC, Section.MOVIES, Section.TV)
+
+/** Unfolded: a slim icon bar down the left side with the sections, Search and Settings. */
+@Composable
+private fun IconRail(c: Ctx) {
+    val screen = c.st.screen
+    Column(Modifier.width(76.dp).fillMaxHeight().padding(start = 10.dp, end = 6.dp, top = 12.dp, bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            Modifier.fillMaxHeight().fillMaxWidth().clip(com.amosley.signal.ui.theme.Shapes.tile).background(C.Card).padding(vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            val onPage = screen is Screen.Search || screen is Screen.Settings
+            DOCK.forEach { s -> RailItem(sectionIcon(s), if (s == Section.TV) "TV" else s.label, c.st.section == s && !onPage) { c.st.nowPlayingPane = false; c.st.goSection(s) } }
+            Spacer(Modifier.weight(1f))
+            RailItem(Icons.Filled.Search, "Search", screen is Screen.Search) { c.st.push(Screen.Search) }
+            RailItem(Icons.Filled.Settings, "Settings", screen is Screen.Settings) { c.st.push(Screen.Settings) }
+        }
+    }
+}
+
+@Composable
+private fun RailItem(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, active: Boolean, onClick: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(width = 48.dp, height = 34.dp).clip(com.amosley.signal.ui.theme.Shapes.pill).background(if (active) C.Fg else Color.Transparent), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = if (active) C.Bg else C.Muted, modifier = Modifier.size(22.dp))
+        }
+        Spacer(Modifier.height(2.dp))
+        Text(label, style = T.ui(10.5.sp, 600), color = if (active) C.Fg else C.Muted, maxLines = 1)
+    }
+}
+
 private fun sectionIcon(s: Section) = when (s) {
     Section.HOME -> Icons.Filled.Home
+    Section.DISCOVER -> Icons.Filled.Explore
     Section.MUSIC -> Icons.Filled.MusicNote
     Section.MOVIES -> Icons.Filled.Movie
     Section.TV -> Icons.Filled.Tv

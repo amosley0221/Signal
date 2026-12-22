@@ -127,9 +127,10 @@ fun Context.findActivity(): Activity? {
 
 // ---- Movie detail -------------------------------------------------------------------------------
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun MetaRow(c: Ctx, certificate: String?, rating: Double?, matchedBy: String?, phoneFix: (() -> Unit)? = null, pcFix: (() -> Unit)? = null) {
-    Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         certificate?.let { Chip(it, bg = Color.Transparent, fg = C.Fg, border = C.HairStrong) }
         rating?.let { Chip("★ ${"%.1f".format(it)}", bg = C.AmberTint, fg = C.AmberText) }
         val source = when (matchedBy) {
@@ -153,7 +154,7 @@ private fun Backdrop(c: Ctx, key: String, url: String?, height: Int) {
     Box(Modifier.fillMaxWidth().height(height.dp)) {
         Art(key, url?.let { c.repo.remoteUrl(it) }, Modifier.fillMaxSize(), shape = androidx.compose.ui.graphics.RectangleShape)
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.2f), Color.Transparent, C.Bg))))
-        BackButton(c, Modifier.padding(16.dp))
+        BackButton(c, Modifier.padding(16.dp), onArt = true)
     }
 }
 
@@ -189,9 +190,11 @@ fun MovieScreen(c: Ctx, id: String) {
                         else -> "Play"
                     }
                     FilledBtn(label, icon = Icons.Filled.PlayArrow, modifier = Modifier.weight(1f)) { c.st.push(Screen.Video(chosen.id, VideoKind.MOVIE)) }
+                    Spacer(Modifier.width(10.dp))
+                    SaveButton(c, m.id, m.title)
                     if (m.origin == Origin.PC) {
                         Spacer(Modifier.width(10.dp))
-                        Box(Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape).border(1.dp, C.HairStrong, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).background(C.Card), contentAlignment = Alignment.Center) {
                             DlButton(c, m.id, m.origin, 40) { c.repo.download(m); c.toast("Downloading ${m.title}") }
                         }
                     }
@@ -216,8 +219,8 @@ fun MovieScreen(c: Ctx, id: String) {
                 }
                 if (m.viewOffsetMs > 0 && m.durationMs > 0 && !m.watched) {
                     Spacer(Modifier.height(8.dp))
-                    Box(Modifier.fillMaxWidth().height(2.dp).background(C.Hair)) {
-                        Box(Modifier.fillMaxWidth(m.viewOffsetMs.toFloat() / m.durationMs).height(2.dp).background(C.Amber))
+                    Box(Modifier.fillMaxWidth().height(4.dp).clip(com.amosley.signal.ui.theme.Shapes.pill).background(C.HairStrong)) {
+                        Box(Modifier.fillMaxWidth(m.viewOffsetMs.toFloat() / m.durationMs).height(4.dp).clip(com.amosley.signal.ui.theme.Shapes.pill).background(C.AmberLine))
                     }
                 }
                 Spacer(Modifier.height(16.dp))
@@ -268,7 +271,9 @@ fun ShowScreen(c: Ctx, id: String) {
                         FilledBtn("${if (next.viewOffsetMs > 0) "Continue" else "Play"} · E${next.episode} ${next.title}", icon = Icons.Filled.PlayArrow, modifier = Modifier.weight(1f)) {
                             c.st.push(Screen.Video(next.id, VideoKind.EPISODE, show.id))
                         }
+                        Spacer(Modifier.width(10.dp))
                     }
+                    SaveButton(c, show.id, show.title)
                 }
                 Spacer(Modifier.height(16.dp))
                 MetaRow(c, show.certificate, show.rating, show.matchedBy,
@@ -383,9 +388,9 @@ fun VideoScreen(c: Ctx, screen: Screen.Video) {
     val src = remember(screen) { resolve(c, screen) }
     if (src == null || src.uri == null) {
         Column(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.statusBars).padding(20.dp)) {
-            BackButton(c)
+            BackButton(c, onArt = true)
             Spacer(Modifier.height(20.dp))
-            Mono(if (c.settings.offline) "Not downloaded — you're offline" else "Can't reach ${c.pcName}", color = C.AmberText)
+            Mono(if (c.settings.offline) "Not downloaded — you're offline" else "Can't reach ${c.pcName}", color = C.accent.textDark)
         }
         return
     }
@@ -587,7 +592,7 @@ fun VideoScreen(c: Ctx, screen: Screen.Video) {
                 Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Filled.Cast, null, tint = C.Amber, modifier = Modifier.size(40.dp))
                     Spacer(Modifier.height(8.dp))
-                    Mono("Playing on ${casting.name}", color = C.Fg)
+                    Mono("Playing on ${casting.name}", color = Color.White)
                 }
             }
             hint?.let {
@@ -602,13 +607,13 @@ fun VideoScreen(c: Ctx, screen: Screen.Video) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     if (error != null) {
-                        Text(error!!, style = T.ui(14.sp, 600), color = C.Fg, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        Text(error!!, style = T.ui(14.sp, 600), color = Color.White, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         Spacer(Modifier.height(10.dp))
-                        OutlineBtn("Try again") { error = null; buffering = true; player.prepare(); player.play() }
+                        OutlineBtn("Try again", color = Color.White, border = Color.White.copy(alpha = 0.4f)) { error = null; buffering = true; player.prepare(); player.play() }
                     } else {
-                        Spinner(Modifier.size(28.dp))
+                        Spinner(Modifier.size(28.dp), color = Color.White)
                         Spacer(Modifier.height(8.dp))
-                        Mono(if (fromPc) "Loading from ${c.pcName}…" else "Loading…", color = C.Fg)
+                        Mono(if (fromPc) "Loading from ${c.pcName}…" else "Loading…", color = Color.White)
                     }
                 }
             }
@@ -731,7 +736,7 @@ private fun DownloadGroupBtn(c: Ctx, label: String, eps: List<Episode>, onDownlo
         active > 0 || done > 0 -> "$label · $done / ${eps.size} downloaded"
         else -> "Download $label · ${eps.size} ep · ${Fmt.bytes(eps.sumOf { it.size })}"
     }
-    OutlineBtn(text, icon = if (done == eps.size) null else Icons.Filled.Download, color = C.AmberText, border = C.Amber) {
+    OutlineBtn(text, icon = if (done == eps.size) null else Icons.Filled.Download, color = C.AmberText, border = C.AmberLine) {
         if (done == eps.size) return@OutlineBtn
         onDownload()
         c.toast("Downloading ${eps.size - done} episode${if (eps.size - done != 1) "s" else ""} · $label")

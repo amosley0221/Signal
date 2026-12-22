@@ -26,7 +26,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -72,6 +71,34 @@ import com.amosley.signal.ui.components.Mono
 import com.amosley.signal.ui.theme.C
 import com.amosley.signal.ui.theme.T
 import java.util.Locale
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Lyrics
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Speaker
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.em
+import androidx.core.view.WindowCompat
+import com.amosley.signal.core.ArtTint
+import com.amosley.signal.data.DlState
+import com.amosley.signal.ui.components.artRequest
+import com.amosley.signal.ui.theme.Shapes
 
 @Composable
 fun MiniPlayer(c: Ctx) {
@@ -110,117 +137,179 @@ fun MiniPlayer(c: Ctx) {
     }
 }
 
-@Composable
-private fun HeaderToggle(text: String, active: Boolean, onClick: () -> Unit, filled: Boolean = false) {
-    Box(
-        Modifier
-            .height(28.dp)
-            .clip(com.amosley.signal.ui.theme.Shapes.pill).background(if (filled) C.Amber else Color.Transparent)
-            .border(1.dp, if (active || filled) C.Amber else C.HairStrong, com.amosley.signal.ui.theme.Shapes.pill)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 9.dp),
-        contentAlignment = Alignment.Center,
-    ) { Text(text.uppercase(), style = T.mono(10.sp, 600, 0.08.sp), color = if (filled) C.OnAmber else if (active) C.AmberText else C.Fg, maxLines = 1) }
+/** Colours on Now Playing: always light text, because the background is a deep tint of the cover in both themes. */
+private object N {
+    val Fg = Color.White
+    val Muted = Color.White.copy(alpha = 0.72f)
+    val Faint = Color.White.copy(alpha = 0.58f)
+    val HairStrong = Color.White.copy(alpha = 0.26f)
+    val Glass = Color.White.copy(alpha = 0.12f)
+    val Amber get() = C.accent.fill
+    val AmberText get() = C.accent.textDark
+    val OnAmber get() = C.accent.on
 }
 
-/** Now Playing — full-screen sheet when folded, persistent right pane when unfolded. */
+/** Background for Now Playing: a deep gradient in the cover's main colour. */
+@Composable
+private fun coverTint(c: Ctx, t: Track): Brush {
+    val context = LocalContext.current
+    val model = c.art(t)
+    // Until the cover is read (or without one): the hue of the generated placeholder art.
+    val fallback = kotlin.math.abs((t.albumKey + t.title).hashCode()) % 360f to 0.5f
+    val hs by produceState(fallback, model, t.albumKey) {
+        value = model?.let { m ->
+            runCatching {
+                val d = coil.Coil.imageLoader(context).execute(artRequest(context, m).size(48).allowHardware(false).memoryCacheKey(null as String?).build()).drawable
+                val bmp = (d as? android.graphics.drawable.BitmapDrawable)?.bitmap ?: return@runCatching null
+                val px = IntArray(bmp.width * bmp.height)
+                bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+                ArtTint.of(px)
+            }.getOrNull()
+        } ?: fallback
+    }
+    val top by animateColorAsState(Color.hsv(hs.first, hs.second, 0.40f), tween(600), label = "tint1")
+    val bottom by animateColorAsState(Color.hsv(hs.first, hs.second, 0.13f), tween(600), label = "tint2")
+    return Brush.verticalGradient(listOf(top, bottom))
+}
+
+/**
+ * Now Playing — full-screen sheet when folded, a tile in the right pane when unfolded.
+ * Lyrics fill it when the song has them, otherwise the cover; the controls sit in a glass bar at the bottom.
+ */
 @Composable
 fun NowPlayingContent(c: Ctx, pane: Boolean) {
     val t = c.player.current
+    val insets = if (pane) Modifier else Modifier.windowInsetsPadding(WindowInsets.statusBars).windowInsetsPadding(WindowInsets.navigationBars)
     if (t == null) {
-        Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxSize().background(C.Bg).then(insets).padding(28.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             Mono("Nothing playing", color = C.Faint)
             Spacer(Modifier.height(8.dp))
             Text("Pick a song from the library", style = T.ui(15.sp), color = C.Muted)
         }
         return
     }
+    // The tint is dark in light mode too, so the clock and battery need light icons while it covers the screen.
+    if (!pane) {
+        val view = LocalView.current
+        DisposableEffect(C.isLight) {
+            val ctl = view.context.findActivity()?.window?.let { WindowCompat.getInsetsController(it, view) }
+            ctl?.isAppearanceLightStatusBars = false
+            ctl?.isAppearanceLightNavigationBars = false
+            onDispose { ctl?.isAppearanceLightStatusBars = C.isLight; ctl?.isAppearanceLightNavigationBars = C.isLight }
+        }
+    }
     val loaded by c.repo.lyricsLoaded.collectAsState()
     val cachedNow = loaded[t.id]
     // Re-fetch when the song changes or its lyrics are cleared (e.g. after removing your own lyrics).
     val fetched by produceState<Lyrics?>(cachedNow, t.id, cachedNow == null) { value = cachedNow ?: c.repo.lyrics(t) }
     val lyrics = cachedNow ?: fetched
-    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-        // Header row
-        Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(34.dp).clickable { if (pane) c.st.nowPlayingPane = false else c.st.sheet = null }, contentAlignment = Alignment.CenterStart) {
-                Icon(Icons.Filled.KeyboardArrowDown, "Close", tint = C.Fg)
+    val frame = if (pane) Modifier.fillMaxSize().padding(start = 4.dp, end = 12.dp, top = 12.dp, bottom = 12.dp).clip(Shapes.tile) else Modifier.fillMaxSize()
+    CompositionLocalProvider(LocalContentColor provides N.Fg) {
+        Column(frame.background(coverTint(c, t)).then(insets).padding(horizontal = 16.dp)) {
+            // Song, with the way out on the left
+            Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(40.dp).clip(CircleShape).background(N.Glass).clickable { if (pane) c.st.nowPlayingPane = false else c.st.sheet = null }, contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.KeyboardArrowDown, "Close")
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(t.title, style = T.ui(18.sp, 700, (-0.01).em), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        t.artist ?: "Unknown artist · tap to add", style = T.ui(14.sp, 500), color = if (t.artist == null) N.AmberText else N.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clickable { if (t.artist != null) c.st.openArtist(t.artist) else c.st.sheet = Sheet.Edit(t.id) },
+                    )
+                }
+                val fav = c.isFavorite(t.id)
+                Box(Modifier.size(44.dp).clip(CircleShape).clickable { c.toggleFavorite(t) }, contentAlignment = Alignment.Center) {
+                    Icon(if (fav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, if (fav) "Remove from Favorites" else "Add to Favorites", tint = if (fav) N.Amber else N.Fg)
+                }
+                Box(Modifier.size(44.dp).clip(CircleShape).clickable { c.st.sheet = Sheet.Actions(t.id) }, contentAlignment = Alignment.Center) { Icon(Icons.Filled.MoreHoriz, "More") }
             }
-            Mono(if (c.player.output != null) "Playing on ${c.player.output}" else "Now playing · on device", color = C.Muted, modifier = Modifier.weight(1f))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                HeaderToggle(if (c.st.showLyrics) "Queue" else "Lyrics", c.st.showLyrics, { c.st.showLyrics = !c.st.showLyrics })
-                val casting = c.player.output != null
-                Box(
-                    Modifier.height(28.dp).clip(com.amosley.signal.ui.theme.Shapes.pill).background(if (casting) C.Amber else Color.Transparent).border(1.dp, if (casting) C.Amber else C.HairStrong, com.amosley.signal.ui.theme.Shapes.pill)
-                        .clickable { c.st.sheet = Sheet.Cast() }.padding(horizontal = 8.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.Cast, null, tint = if (casting) C.OnAmber else C.Fg, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text((c.player.output ?: "Cast").uppercase(), style = T.mono(10.sp, 600, 0.08.sp), color = if (casting) C.OnAmber else C.Fg, maxLines = 1)
+            Spacer(Modifier.height(10.dp))
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                when {
+                    !c.st.showLyrics -> UpNextList(c)
+                    lyrics != null && lyrics.lines.isNotEmpty() -> LyricsView(c, t, lyrics)
+                    else -> CoverView(c, t, lyrics)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Column(Modifier.fillMaxWidth().clip(Shapes.tile).background(N.Glass).padding(horizontal = 16.dp, vertical = 14.dp)) {
+                Waveform(c.player.positionMs, c.player.durationMs, t.id) { c.hub.seekTo(it) }
+                Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Mono(Fmt.dur(c.player.positionMs), style = T.metaMono, color = N.Muted)
+                    Text(
+                        listOfNotNull(t.container, t.bitsLabel ?: t.quality.label.takeIf { t.quality != Quality.LOSSY }).joinToString(" · "),
+                        style = T.ui(11.5.sp, 600), color = N.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                    )
+                    Mono("-" + Fmt.dur((c.player.durationMs - c.player.positionMs).coerceAtLeast(0)), style = T.metaMono, color = N.Muted)
+                }
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                    Box(Modifier.size(56.dp).clip(CircleShape).clickable { c.hub.prev() }, contentAlignment = Alignment.Center) { Icon(Icons.Filled.SkipPrevious, "Previous", Modifier.size(34.dp)) }
+                    Spacer(Modifier.width(18.dp))
+                    Box(Modifier.size(66.dp).clip(CircleShape).background(N.Amber).clickable { c.hub.toggle() }, contentAlignment = Alignment.Center) {
+                        Icon(if (c.player.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, "Play/pause", tint = N.OnAmber, modifier = Modifier.size(36.dp))
+                    }
+                    Spacer(Modifier.width(18.dp))
+                    Box(Modifier.size(56.dp).clip(CircleShape).clickable { c.hub.next() }, contentAlignment = Alignment.Center) { Icon(Icons.Filled.SkipNext, "Next", Modifier.size(34.dp)) }
+                }
+                Row(Modifier.fillMaxWidth()) {
+                    val each = Modifier.weight(1f)
+                    BarAction(if (c.st.showLyrics) Icons.AutoMirrored.Filled.QueueMusic else Icons.Filled.Lyrics, if (c.st.showLyrics) "Up next" else "Lyrics", false, each) { c.st.showLyrics = !c.st.showLyrics }
+                    BarAction(Icons.Filled.Speaker, c.player.output ?: "Speaker", c.player.output != null, each) { c.st.sheet = Sheet.Cast() }
+                    BarAction(Icons.Filled.GraphicEq, "EQ", c.settings.eq.enabled, each) { c.st.sheet = Sheet.Equalizer }
+                    BarAction(Icons.Filled.Edit, "Edit", false, each) { c.st.sheet = Sheet.Edit(t.id) }
+                    if (t.origin == Origin.PC) {
+                        val dls = c.repo.downloads
+                        when (val d = c.dlState(t.id)) {
+                            is DlState.Done -> BarAction(Icons.Filled.CheckCircle, "On ${c.device}", true, each) { dls.remove(t.id); c.toast("Removed download") }
+                            is DlState.Running -> BarAction(Icons.Filled.Download, "${(d.progress * 100).toInt()}%", true, each) { dls.cancel(t.id) }
+                            is DlState.Queued -> BarAction(Icons.Filled.Download, "Queued", true, each) { dls.cancel(t.id) }
+                            is DlState.Failed -> BarAction(Icons.Filled.Download, "Retry", true, each) { dls.retry(t.id) }
+                            else -> BarAction(Icons.Filled.Download, "Download", false, each) { c.repo.download(t) }
+                        }
                     }
                 }
-                val eqOn = c.repo.settings.collectAsState().value.eq.enabled
-                HeaderToggle("EQ", eqOn, { c.st.sheet = Sheet.Equalizer })
-                HeaderToggle("Edit", false, { c.st.sheet = Sheet.Edit(t.id) })
+                AirPodsModes(c)
             }
+            Spacer(Modifier.height(12.dp))
         }
-        Spacer(Modifier.height(16.dp))
-        // Art + readout
-        Row(verticalAlignment = Alignment.Top) {
-            Art(t.albumKey + t.title, c.art(t), Modifier.size(116.dp))
-            Spacer(Modifier.width(14.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                if (t.quality != Quality.LOSSY) Mono("▯ ${t.quality.label}", color = C.AmberText, style = T.metaMono)
-                t.bitsLabel?.let { Mono(it, style = T.metaMono, color = C.Muted) }
-                Mono(listOfNotNull(t.container, t.genres.firstOrNull(), Fmt.dur(t.durationMs)).joinToString(" · "), style = T.metaMono, color = C.Muted)
-                t.album?.let { Mono(it, style = T.metaMono, color = C.Faint, maxLines = 2) }
-                Mono(c.srcLabel(t), style = T.metaMono, color = C.Faint)
-            }
-        }
-        Spacer(Modifier.height(16.dp))
-        Row(verticalAlignment = Alignment.Top) {
-            Text(t.title, style = if (pane) T.npTitleUnfolded else T.npTitleFolded, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            val fav = c.isFavorite(t.id)
-            Box(Modifier.size(40.dp).clickable { c.toggleFavorite(t) }, contentAlignment = Alignment.Center) {
-                Icon(if (fav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, if (fav) "Remove from Favorites" else "Add to Favorites",
-                    tint = if (fav) C.Amber else C.Muted, modifier = Modifier.size(24.dp))
-            }
-        }
-        Text(
-            t.artist ?: "Unknown artist", style = T.ui(16.sp, 400), color = if (t.artist == null) C.AmberText else C.Muted,
-            modifier = Modifier.padding(top = 3.dp).clickable { if (t.artist != null) c.st.openArtist(t.artist) else c.st.sheet = Sheet.Edit(t.id) },
-        )
-        Spacer(Modifier.height(12.dp))
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (c.st.showLyrics) LyricsView(c, t, lyrics, pane) else UpNextList(c)
+    }
+}
+
+@Composable
+private fun BarAction(icon: ImageVector, label: String, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Column(modifier.clip(Shapes.box).clickable(onClick = onClick).padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(icon, null, tint = if (on) N.AmberText else N.Fg, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.height(3.dp))
+        Text(label, style = T.ui(11.sp, 600), color = if (on) N.AmberText else N.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** The cover, large, for songs without lyrics (with a way to add them). */
+@Composable
+private fun CoverView(c: Ctx, t: Track, lyrics: Lyrics?) {
+    val msg = when {
+        lyrics == null && t.origin == Origin.PC && !c.status.reachable -> "Lyrics load when ${c.pcName} is reachable"
+        lyrics == null -> ""
+        lyrics.source == "lrclib-instrumental" || t.genres.any { it.equals("instrumental", true) } -> "Instrumental"
+        t.artist == null -> "No lyrics · add an artist so Signal can look them up"
+        !c.settings.onlineLyrics -> "No lyrics · online lookup is off in Settings"
+        else -> "No lyrics found"
+    }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.weight(1f, fill = false).aspectRatio(1f, matchHeightConstraintsFirst = false).padding(8.dp)) {
+            Art(t.albumKey + t.title, c.art(t), Modifier.fillMaxSize(), shape = Shapes.tile)
         }
         Spacer(Modifier.height(10.dp))
-        Waveform(c.player.positionMs, c.player.durationMs, t.id) { c.hub.seekTo(it) }
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-            Mono(Fmt.dur(c.player.positionMs), style = T.metaMono, color = C.Muted)
-            Spacer(Modifier.weight(1f))
-            Mono("-" + Fmt.dur((c.player.durationMs - c.player.positionMs).coerceAtLeast(0)), style = T.metaMono, color = C.Muted)
-        }
-        Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(60.dp)) {
-                if (t.origin == Origin.PC) DlButton(c, t.id, t.origin, 40) { c.repo.download(t) }
-            }
-            Spacer(Modifier.weight(1f))
-            Box(Modifier.size(52.dp).clickable { c.hub.prev() }, contentAlignment = Alignment.Center) { Icon(Icons.Filled.SkipPrevious, "Previous", Modifier.size(30.dp)) }
-            Spacer(Modifier.width(14.dp))
-            Box(Modifier.size(60.dp).background(C.Amber).clickable { c.hub.toggle() }, contentAlignment = Alignment.Center) {
-                Icon(if (c.player.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, "Play/pause", tint = C.OnAmber, modifier = Modifier.size(32.dp))
-            }
-            Spacer(Modifier.width(14.dp))
-            Box(Modifier.size(52.dp).clickable { c.hub.next() }, contentAlignment = Alignment.Center) { Icon(Icons.Filled.SkipNext, "Next", Modifier.size(30.dp)) }
-            Spacer(Modifier.weight(1f))
-            Box(Modifier.width(60.dp), contentAlignment = Alignment.CenterEnd) {
-                Mono("Queue", color = C.Muted, modifier = Modifier.clickable { c.st.sheet = Sheet.Queue })
+        t.album?.let { Text(it, style = T.ui(14.sp, 500), color = N.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        Row(Modifier.height(34.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(msg, style = T.ui(13.sp), color = N.Faint, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            if (lyrics != null) {
+                Spacer(Modifier.width(10.dp))
+                Text("Add lyrics", style = T.ui(13.sp, 600), color = N.AmberText, modifier = Modifier.clickable { c.st.sheet = Sheet.LyricsEditor(t.id) }.padding(vertical = 6.dp))
             }
         }
-        AirPodsModes(c)
     }
 }
 
@@ -243,13 +332,13 @@ private fun AirPodsModes(c: Ctx) {
     val name = phones ?: return
     if (c.player.output != null) return
     Column(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
-        Mono(name, style = T.metaMono, color = C.Faint)
+        Mono(name, style = T.metaMono, color = N.Faint)
         Spacer(Modifier.height(6.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             com.amosley.signal.playback.AirPodsControl.Mode.entries.forEach { m ->
                 val on = c.st.airpodsMode == m
                 Box(
-                    Modifier.weight(1f).height(34.dp).clip(com.amosley.signal.ui.theme.Shapes.pill).background(if (on) C.Amber else Color.Transparent).border(1.dp, if (on) C.Amber else C.HairStrong, com.amosley.signal.ui.theme.Shapes.pill)
+                    Modifier.weight(1f).height(34.dp).clip(com.amosley.signal.ui.theme.Shapes.pill).background(if (on) N.Amber else Color.Transparent).border(1.dp, if (on) N.Amber else N.HairStrong, com.amosley.signal.ui.theme.Shapes.pill)
                         .clickable {
                             com.amosley.signal.playback.AirPodsControl.setMode(context, m)
                             c.st.airpodsMode = m
@@ -257,7 +346,7 @@ private fun AirPodsModes(c: Ctx) {
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(if (m == com.amosley.signal.playback.AirPodsControl.Mode.NOISE_CANCELLATION) "Noise Cancel" else m.label,
-                        style = T.mono(10.sp, 600, 0.04.sp), color = if (on) C.OnAmber else C.Fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        style = T.mono(10.sp, 600, 0.04.sp), color = if (on) N.OnAmber else N.Fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -276,7 +365,7 @@ fun Waveform(positionMs: Long, durationMs: Long, seed: String, onSeek: (Long) ->
     Canvas(
         Modifier
             .fillMaxWidth()
-            .height(36.dp)
+            .height(32.dp)
             .pointerInput(durationMs) {
                 detectTapGestures { o -> if (durationMs > 0) onSeek((o.x / size.width * durationMs).toLong().coerceIn(0, durationMs)) }
             }
@@ -294,7 +383,7 @@ fun Waveform(positionMs: Long, durationMs: Long, seed: String, onSeek: (Long) ->
         while (x < size.width) {
             val h = size.height * heights[i % heights.size]
             val played = x / size.width <= frac
-            drawRect(if (played) C.Amber else C.Fg.copy(alpha = 0.22f), Offset(x, (size.height - h) / 2), Size(w, h))
+            drawRect(if (played) N.Amber else N.Fg.copy(alpha = 0.32f), Offset(x, (size.height - h) / 2), Size(w, h))
             x += step
             i++
         }
@@ -305,25 +394,25 @@ fun Waveform(positionMs: Long, durationMs: Long, seed: String, onSeek: (Long) ->
 private fun UpNextList(c: Ctx) {
     val next = c.player.upNext
     if (next.isEmpty()) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Mono("Queue is empty · use ⋯ on any song → play next", color = C.Faint) }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Mono("Queue is empty · use ⋯ on any song → play next", color = N.Faint) }
         return
     }
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             Row(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
-                Mono("Up next", color = C.Muted)
+                Mono("Up next", color = N.Muted)
                 Spacer(Modifier.weight(1f))
-                Mono(if (c.player.shuffle) "Shuffle on" else "", color = C.AmberText)
+                Mono(if (c.player.shuffle) "Shuffle on" else "", color = N.AmberText)
             }
         }
         itemsIndexed(next.take(50), key = { i, t -> "un-$i-${t.id}" }) { i, t ->
             Row(Modifier.fillMaxWidth().clickable { c.hub.jumpTo(i) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("%02d".format(i + 1), style = T.mono(11.sp, 500, 0.sp), color = C.Faint, modifier = Modifier.width(28.dp))
+                Text("%02d".format(i + 1), style = T.mono(11.sp, 500, 0.sp), color = N.Faint, modifier = Modifier.width(28.dp))
                 Column(Modifier.weight(1f)) {
                     Text(t.title, style = T.ui(14.5.sp, 500), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Mono("${t.artist ?: "Unknown artist"} · ${t.quality.label}", style = T.metaMono, color = C.Faint)
+                    Mono("${t.artist ?: "Unknown artist"} · ${t.quality.label}", style = T.metaMono, color = N.Faint)
                 }
-                Text(Fmt.dur(t.durationMs), style = T.mono(11.sp, 500, 0.sp), color = C.Faint)
+                Text(Fmt.dur(t.durationMs), style = T.mono(11.sp, 500, 0.sp), color = N.Faint)
             }
         }
     }
@@ -332,65 +421,42 @@ private fun UpNextList(c: Ctx) {
 private fun langName(code: String?): String = code?.let { Locale(it).getDisplayLanguage(Locale.ENGLISH).ifEmpty { it } } ?: "Original"
 
 @Composable
-fun LyricsView(c: Ctx, t: Track, lyrics: Lyrics?, pane: Boolean) {
-    if (lyrics == null || lyrics.lines.isEmpty()) {
-        val msg = when {
-            lyrics == null && t.origin == Origin.PC && !c.status.reachable -> "Lyrics load when ${c.pcName} is reachable"
-            lyrics?.source == "lrclib-instrumental" || t.genres.any { it.equals("instrumental", true) } -> "Instrumental · no lyrics"
-            t.artist == null -> "No lyrics · add an artist so Signal can look them up online"
-            !c.settings.onlineLyrics -> "No lyrics found · online lookup is off in Settings"
-            else -> "No lyrics found for this song"
-        }
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            Mono(msg, color = C.Fg.copy(alpha = 0.45f), maxLines = 3)
-            Spacer(Modifier.height(14.dp))
-            Box(
-                Modifier.clip(com.amosley.signal.ui.theme.Shapes.pill).border(1.dp, C.Amber, com.amosley.signal.ui.theme.Shapes.pill).clickable { c.st.sheet = Sheet.LyricsEditor(t.id) }.padding(horizontal = 14.dp, vertical = 8.dp),
-            ) { Text("ADD LYRICS", style = T.mono(11.sp, 600, 0.1.sp), color = C.AmberText) }
-            Spacer(Modifier.height(6.dp))
-            Mono("Paste from Suno · tap along to sync", style = T.metaMono, color = C.Faint)
-        }
-        return
-    }
+private fun LyricsView(c: Ctx, t: Track, lyrics: Lyrics) {
     val mode = c.settings.lyricMode
     val foreign = lyrics.hasTranslation
     val active = if (lyrics.synced) Lrc.activeIndex(lyrics.lines, c.player.positionMs / 1000.0) else -1
     val listState = rememberLazyListState()
     val density = LocalDensity.current
     Column(Modifier.fillMaxSize()) {
-        if (foreign) {
-            // Mixed songs (mostly English with a verse in another language) show "Original".
-            val code = lyrics.lang?.takeIf { it != "en" }?.uppercase() ?: "Orig"
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.clip(com.amosley.signal.ui.theme.Shapes.pill).border(1.dp, C.HairStrong, com.amosley.signal.ui.theme.Shapes.pill)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (foreign) {
+                // Mixed songs (mostly English with a verse in another language) show "Original".
+                val code = lyrics.lang?.takeIf { it != "en" }?.uppercase() ?: "Orig"
+                Row(Modifier.clip(Shapes.pill).background(N.Glass)) {
                     listOf(LyricMode.ORIG to code, LyricMode.BOTH to "$code + EN", LyricMode.TRANS to "EN").forEach { (m, label) ->
                         Box(
-                            Modifier.background(if (mode == m) C.Amber else Color.Transparent).clickable { c.repo.updateSettings { it.copy(lyricMode = m) } }
-                                .padding(horizontal = 9.dp, vertical = 5.dp),
-                        ) { Text(label, style = T.mono(10.sp, 600, 0.08.sp), color = if (mode == m) C.OnAmber else C.Muted) }
+                            Modifier.clip(Shapes.pill).background(if (mode == m) N.Amber else Color.Transparent).clickable { c.repo.updateSettings { it.copy(lyricMode = m) } }
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                        ) { Text(label, style = T.ui(12.sp, 600), color = if (mode == m) N.OnAmber else N.Muted) }
                     }
                 }
                 Spacer(Modifier.width(10.dp))
-                Mono(if (lyrics.lang == "en" || lyrics.lang == null) "Some lines translated" else "${langName(lyrics.lang)} · translated", style = T.metaMono, color = C.Faint)
             }
-            Spacer(Modifier.height(8.dp))
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Mono(
+            Text(
                 listOfNotNull(
                     if (lyrics.source == "user") "Your lyrics" else null,
                     if (!lyrics.synced) "Not time-synced" else null,
+                    if (!foreign) null else if (lyrics.lang == "en" || lyrics.lang == null) "Some lines translated" else langName(lyrics.lang),
                 ).joinToString(" · "),
-                style = T.metaMono, color = C.Faint, modifier = Modifier.weight(1f),
+                style = T.ui(12.sp), color = N.Faint, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
             )
             val busy = t.id in c.repo.translating.collectAsState().value
-            if (busy) Mono("Translating…", style = T.metaMono, color = C.Faint, modifier = Modifier.padding(4.dp))
+            if (busy) Text("Translating…", style = T.ui(12.5.sp), color = N.Faint, modifier = Modifier.padding(6.dp))
             else if (!lyrics.hasTranslation && lyrics.source != "user") {
-                Mono("Translate", style = T.metaMono, color = C.AmberText, modifier = Modifier.clickable { c.repo.translateNow(t) }.padding(4.dp))
+                Text("Translate", style = T.ui(12.5.sp, 600), color = N.AmberText, modifier = Modifier.clickable { c.repo.translateNow(t) }.padding(6.dp))
             }
-            Spacer(Modifier.width(8.dp))
-            Mono(if (lyrics.synced) "Edit" else "Sync", style = T.metaMono, color = C.AmberText,
-                modifier = Modifier.clickable { c.st.sheet = Sheet.LyricsEditor(t.id) }.padding(4.dp))
+            Text(if (lyrics.synced) "Edit" else "Sync", style = T.ui(12.5.sp, 600), color = N.AmberText,
+                modifier = Modifier.clickable { c.st.sheet = Sheet.LyricsEditor(t.id) }.padding(6.dp))
         }
         Spacer(Modifier.height(4.dp))
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
@@ -411,8 +477,8 @@ fun LyricsView(c: Ctx, t: Track, lyrics: Lyrics?, pane: Boolean) {
                     val target = when {
                         !lyrics.synced -> 0.9f
                         i == active -> 1f
-                        i < active -> 0.28f
-                        else -> 0.42f
+                        i < active -> 0.42f
+                        else -> 0.55f
                     }
                     val a by animateFloatAsState(target, tween(400), label = "ly")
                     // English-only view: translated lines in English, lines already in English as they are.
@@ -424,8 +490,8 @@ fun LyricsView(c: Ctx, t: Track, lyrics: Lyrics?, pane: Boolean) {
                             if (!c.player.playing) c.hub.toggle()
                         }.padding(vertical = 11.dp),
                     ) {
-                        if (showOrig) Text(line.text, style = if (pane) T.lyric.copy(fontSize = 22.sp, lineHeight = 26.sp) else T.lyric)
-                        if (showTr) Text(line.tr!!, style = if (showOrig) T.lyricTr else T.lyric, color = if (showOrig) C.Fg.copy(alpha = 0.6f) else C.Fg, modifier = Modifier.padding(top = 3.dp))
+                        if (showOrig) Text(line.text, style = T.lyric)
+                        if (showTr) Text(line.tr!!, style = if (showOrig) T.lyricTr else T.lyric, color = if (showOrig) N.Fg.copy(alpha = 0.8f) else N.Fg, modifier = Modifier.padding(top = 3.dp))
                     }
                 }
             }

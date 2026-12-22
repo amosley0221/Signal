@@ -79,9 +79,6 @@ import com.amosley.signal.ui.VideoTab
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.DropdownMenu
 import com.amosley.signal.ui.Sheet
 import com.amosley.signal.ui.VideoKind
 import com.amosley.signal.ui.components.Art
@@ -129,6 +126,7 @@ private const val ALBUM_COLS = 2
 fun LibraryPane(c: Ctx) {
     val st = c.st
     val section = if (c.unfolded && st.section == Section.SETTINGS) Section.HOME else st.section
+    if (section == Section.DISCOVER) { DiscoverScreen(c); return }
     val listState = rememberLazyListState()
     val jump = remember { JumpIndex() }
     // The store is a web page with its own scrolling: it fills the pane under the tabs instead of joining the list.
@@ -156,11 +154,8 @@ fun LibraryPane(c: Ctx) {
             jump.albumCols = albumCols
             if (section != Section.HOME) counted(jump) { LibraryHeader(c, section) }
             when (section) {
-                Section.HOME -> {
-                    // On the unfolded screen the section menu sits above the tiles.
-                    if (c.unfolded) counted(jump) { Box(Modifier.padding(start = 20.dp, top = 14.dp)) { SectionPicker(c, section) } }
-                    homeTiles(c)
-                }
+                Section.HOME -> homeTiles(c)
+                Section.DISCOVER -> Unit
                 Section.MUSIC -> {
                     counted(jump) { SubTabs(c) }
                     when (st.tab) {
@@ -205,24 +200,23 @@ fun LibraryPane(c: Ctx) {
     }
 }
 
-/** Section title (or picker), the "+N new" button, search and settings. */
+/** Section title, the "+N new" button, search and settings. */
 @Composable
 private fun LibraryHeader(c: Ctx, section: Section) {
     val st = c.st
     Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp)) {
         Row(verticalAlignment = Alignment.Top) {
-            Box(Modifier.weight(1f)) {
-                if (c.unfolded) SectionPicker(c, section) else Text(section.label, style = T.sectionTitle, color = C.Fg)
-            }
+            Text(section.label, style = T.sectionTitle, color = C.Fg, modifier = Modifier.weight(1f))
             val newCount = importCandidates(c).size
             if (newCount > 0 && section == Section.MUSIC) {
-                OutlineBtn("+$newCount new", color = C.AmberText, border = C.Amber) { st.sheet = Sheet.Import }
+                OutlineBtn("+$newCount new", color = C.AmberText, border = C.AmberLine) { st.sheet = Sheet.Import }
                 Spacer(Modifier.width(8.dp))
             }
-            SquareBtn(Icons.Filled.Search, size = 32.dp, desc = "Search") { st.push(Screen.Search) }
-            if (c.unfolded) {
+            // Unfolded, both are in the icon bar on the left.
+            if (!c.unfolded) {
+                SquareBtn(Icons.Filled.Search, size = 40.dp, desc = "Search") { st.push(Screen.Search) }
                 Spacer(Modifier.width(8.dp))
-                SquareBtn(Icons.Filled.Settings, size = 32.dp, desc = "Settings") { st.push(Screen.Settings) }
+                SquareBtn(Icons.Filled.Settings, size = 40.dp, desc = "Settings") { st.push(Screen.Settings) }
             }
         }
         // PC status lives in Settings; here only a problem is shown (songs can't stream while the PC is unreachable).
@@ -243,7 +237,7 @@ private fun railMode(c: Ctx, section: Section): RailMode? {
         else -> RailMode.SCRUB
     }
     return when (section) {
-        Section.HOME -> null
+        Section.HOME, Section.DISCOVER -> null
         Section.MUSIC -> when (c.st.tab) {
             MusicTab.SONGS -> mode(SortTab.SONGS, c.lib.tracks.size, 40)
             MusicTab.ALBUMS -> mode(SortTab.ALBUMS, c.lib.albums.size, 24)
@@ -299,27 +293,6 @@ private fun TabRow(labels: List<String>, selected: Int, onSelect: (Int) -> Unit)
                 Modifier.clip(com.amosley.signal.ui.theme.Shapes.pill).background(if (on) C.Fg else C.Card)
                     .clickable { onSelect(i) }.padding(horizontal = 16.dp, vertical = 9.dp),
             ) { Text(label, style = T.ui(14.sp, 600), color = if (on) C.Bg else C.Muted) }
-        }
-    }
-}
-
-/** Unfolded: the big section title is a menu (Music / Movies / TV Shows) instead of a separate bar. */
-@Composable
-private fun SectionPicker(c: Ctx, section: Section) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        Row(Modifier.clickable { open = true }, verticalAlignment = Alignment.CenterVertically) {
-            Text(section.label, style = T.sectionTitle, color = C.Fg)
-            Spacer(Modifier.width(6.dp))
-            Icon(Icons.Filled.KeyboardArrowDown, "Change section", tint = C.Muted, modifier = Modifier.size(30.dp))
-        }
-        DropdownMenu(open, onDismissRequest = { open = false }, containerColor = C.Surface) {
-            listOf(Section.HOME, Section.MUSIC, Section.MOVIES, Section.TV).forEach { s ->
-                DropdownMenuItem(
-                    text = { Text(s.label, style = T.ui(16.sp, if (s == section) 700 else 500), color = if (s == section) C.AmberText else C.Fg) },
-                    onClick = { open = false; c.st.goSection(s) },
-                )
-            }
         }
     }
 }
@@ -409,7 +382,7 @@ private fun LazyListScope.recent(c: Ctx, albumCols: Int) {
                         Spacer(Modifier.height(3.dp))
                         Text("Review artist names, then add", style = T.meta, color = C.Muted)
                     }
-                    OutlineBtn("Review", color = C.AmberText, border = C.Amber) { c.st.sheet = Sheet.Import }
+                    OutlineBtn("Review", color = C.AmberText, border = C.AmberLine) { c.st.sheet = Sheet.Import }
                 }
             }
         }
@@ -423,7 +396,7 @@ private fun LazyListScope.recent(c: Ctx, albumCols: Int) {
                         Spacer(Modifier.height(3.dp))
                         Text("Pick which folders hold your music, music videos, movies and TV", style = T.meta, color = C.Muted)
                     }
-                    OutlineBtn("Choose", color = C.AmberText, border = C.Amber) { if (c.unfolded) c.st.push(Screen.Settings) else c.st.goSection(Section.SETTINGS) }
+                    OutlineBtn("Choose", color = C.AmberText, border = C.AmberLine) { if (c.unfolded) c.st.push(Screen.Settings) else c.st.goSection(Section.SETTINGS) }
                     Spacer(Modifier.width(6.dp))
                     // Nothing to pick (e.g. a tablet that only streams from the PC): hide this for good.
                     Box(Modifier.size(32.dp).clickable { c.repo.updateSettings { it.copy(phoneFoldersChosen = true) } }, contentAlignment = Alignment.Center) {

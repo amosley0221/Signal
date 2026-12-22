@@ -107,12 +107,12 @@ fun SyncScreen(c: Ctx) {
             PairRequests(c)
             if (!c.status.reachable && !c.status.checking) {
                 Spacer(Modifier.height(16.dp))
-                Row(Modifier.fillMaxWidth().clip(com.amosley.signal.ui.theme.Shapes.box).border(1.dp, C.Amber, com.amosley.signal.ui.theme.Shapes.box).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().clip(com.amosley.signal.ui.theme.Shapes.box).border(1.dp, C.AmberLine, com.amosley.signal.ui.theme.Shapes.box).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Can't reach ${pc.name}", style = T.rowSecondary, color = C.AmberText)
                         Text("Downloads keep playing; streaming items are greyed out. Away from home? Check that Tailscale is on.", style = T.ui(12.5.sp), color = C.Muted)
                     }
-                    OutlineBtn("Retry", color = C.AmberText, border = C.Amber) { repo.refresh(force = true) }
+                    OutlineBtn("Retry", color = C.AmberText, border = C.AmberLine) { repo.refresh(force = true) }
                 }
             }
             Spacer(Modifier.height(16.dp))
@@ -165,7 +165,7 @@ fun SyncScreen(c: Ctx) {
                             var open by remember { mutableStateOf(false) }
                             Box {
                                 Box(
-                                    Modifier.clip(com.amosley.signal.ui.theme.Shapes.pill).border(1.dp, if (mode == null) C.HairStrong else C.Amber, com.amosley.signal.ui.theme.Shapes.pill).clickable { open = true }
+                                    Modifier.clip(com.amosley.signal.ui.theme.Shapes.pill).border(1.dp, if (mode == null) C.HairStrong else C.AmberLine, com.amosley.signal.ui.theme.Shapes.pill).clickable { open = true }
                                         .padding(horizontal = 9.dp, vertical = 6.dp),
                                 ) { Text("${mode?.label ?: "Hidden"} ▾", style = T.mono(11.sp, 600, 0.04.sp), color = if (mode == null) C.Faint else C.AmberText) }
                                 DropdownMenu(open, onDismissRequest = { open = false }, containerColor = C.Surface) {
@@ -381,7 +381,7 @@ fun ActivityScreen(c: Ctx) {
                 }
                 if (r.actions.isNotEmpty()) {
                     Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        r.actions.forEach { (label, fn) -> OutlineBtn(label, color = C.AmberText, border = C.Amber, onClick = fn) }
+                        r.actions.forEach { (label, fn) -> OutlineBtn(label, color = C.AmberText, border = C.AmberLine, onClick = fn) }
                     }
                 }
             }
@@ -399,7 +399,7 @@ fun ActivityScreen(c: Ctx) {
 @Composable
 private fun StateChip(state: String, progress: Float?) {
     when (state) {
-        "RUNNING" -> Chip(progress?.let { "${(it * 100).toInt()}%" } ?: "Running", bg = Color.Transparent, fg = C.AmberText, border = C.Amber)
+        "RUNNING" -> Chip(progress?.let { "${(it * 100).toInt()}%" } ?: "Running", bg = Color.Transparent, fg = C.AmberText, border = C.AmberLine)
         "DONE" -> Chip("Done", bg = C.Green.copy(alpha = 0.18f), fg = C.Green)
         "FAILED" -> Chip("Failed", bg = C.Amber, fg = C.OnAmber)
         "DECIDE" -> Chip("Decide", bg = C.Amber, fg = C.OnAmber)
@@ -678,12 +678,12 @@ private fun AgentUpdateCard(c: Ctx) {
     val u = info ?: return
     if (!u.available) return
     Spacer(Modifier.height(10.dp))
-    Row(Modifier.fillMaxWidth().clip(com.amosley.signal.ui.theme.Shapes.box).border(1.dp, C.Amber, com.amosley.signal.ui.theme.Shapes.box).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clip(com.amosley.signal.ui.theme.Shapes.box).border(1.dp, C.AmberLine, com.amosley.signal.ui.theme.Shapes.box).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("Signal Agent ${u.latest} is available", style = T.rowSecondary, color = C.AmberText)
             Text("${pc.name} has ${u.current}. Updating restarts it; it's back in a few seconds.", style = T.ui(12.5.sp), color = C.Muted)
         }
-        if (busy) Spinner(Modifier.size(16.dp)) else OutlineBtn("Update", color = C.AmberText, border = C.Amber) {
+        if (busy) Spinner(Modifier.size(16.dp)) else OutlineBtn("Update", color = C.AmberText, border = C.AmberLine) {
             busy = true
             scope.launch {
                 val ok = runCatching { c.repo.agent.startUpdate(base, pc.token) }.isSuccess
@@ -803,7 +803,7 @@ private fun PairRequests(c: Ctx) {
     }
     pending.forEach { p ->
         Spacer(Modifier.height(16.dp))
-        Column(Modifier.fillMaxWidth().clip(com.amosley.signal.ui.theme.Shapes.box).border(1.dp, C.Amber, com.amosley.signal.ui.theme.Shapes.box).padding(14.dp)) {
+        Column(Modifier.fillMaxWidth().clip(com.amosley.signal.ui.theme.Shapes.box).border(1.dp, C.AmberLine, com.amosley.signal.ui.theme.Shapes.box).padding(14.dp)) {
             Text("${p.deviceName ?: "A device"} wants to connect", style = T.rowSecondary, color = C.AmberText)
             Text("Approve only if it shows this code:", style = T.ui(12.5.sp), color = C.Muted)
             Spacer(Modifier.height(6.dp))

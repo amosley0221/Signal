@@ -106,7 +106,7 @@ fun SettingsScreen(c: Ctx) {
                         Spacer(Modifier.width(12.dp))
                     } else if (c.unfolded) {
                         // Opened as its own section on the big screen: back to the library at full width.
-                        com.amosley.signal.ui.components.SquareBtn(Icons.AutoMirrored.Filled.ArrowBack, size = 38.dp, desc = "Close") { c.st.goSection(Section.MUSIC) }
+                        com.amosley.signal.ui.components.SquareBtn(Icons.AutoMirrored.Filled.ArrowBack, size = 38.dp, desc = "Close") { c.st.goSection(Section.HOME) }
                         Spacer(Modifier.width(12.dp))
                     }
                     Text("Settings", style = T.sectionTitle)
@@ -141,7 +141,7 @@ fun SettingsScreen(c: Ctx) {
                     SettingRow(
                         "${missing.size} song${if (missing.size > 1) "s have" else " has"} no artist",
                         "Suggest fictional artist names from the title, lyrics and mood, or match ones you've used before.",
-                    ) { OutlineBtn("Fix", color = C.AmberText, border = C.Amber) { c.st.sheet = Sheet.Batch } }
+                    ) { OutlineBtn("Fix", color = C.AmberText, border = C.AmberLine) { c.st.sheet = Sheet.Batch } }
                 }
                 Spacer(Modifier.height(22.dp))
                 Mono("Playback", color = C.Muted)
@@ -257,7 +257,7 @@ private fun PhoneFolderPicker(c: Ctx, folders: List<PhoneFolder>) {
             kids.forEach { k ->
                 val type = chosen[k.path]
                 Row(Modifier.fillMaxWidth().clickable { browsing = k.path }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Folder, null, tint = if (type != null) C.Amber else C.Muted, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Filled.Folder, null, tint = if (type != null) C.AmberLine else C.Muted, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(k.path.substringAfterLast('/'), style = T.row, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -119,7 +119,7 @@ fun LyricsEditor(c: Ctx, trackId: String) {
             Box(Modifier.weight(1f).fillMaxWidth().clip(com.amosley.signal.ui.theme.Shapes.box).border(1.dp, C.HairStrong, com.amosley.signal.ui.theme.Shapes.box).padding(12.dp)) {
                 if (text.isEmpty()) Text("Lyrics go here, one line per line…", style = T.ui(15.sp), color = C.Faint)
                 BasicTextField(
-                    text, { text = it }, textStyle = T.ui(15.sp, color = C.Fg, lineHeight = 22.sp), cursorBrush = SolidColor(C.Amber),
+                    text, { text = it }, textStyle = T.ui(15.sp, color = C.Fg, lineHeight = 22.sp), cursorBrush = SolidColor(C.AmberLine),
                     modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                 )
             }
