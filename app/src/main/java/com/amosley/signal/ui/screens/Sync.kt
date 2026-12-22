@@ -37,6 +37,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -106,7 +107,7 @@ fun SyncScreen(c: Ctx) {
             PairRequests(c)
             if (!c.status.reachable && !c.status.checking) {
                 Spacer(Modifier.height(16.dp))
-                Row(Modifier.fillMaxWidth().border(1.dp, C.Amber).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().clip(com.amosley.signal.ui.theme.Shapes.box).border(1.dp, C.Amber, com.amosley.signal.ui.theme.Shapes.box).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Can't reach ${pc.name}", style = T.rowSecondary, color = C.AmberText)
                         Text("Downloads keep playing; streaming items are greyed out. Away from home? Check that Tailscale is on.", style = T.ui(12.5.sp), color = C.Muted)
@@ -140,7 +141,7 @@ fun SyncScreen(c: Ctx) {
             val pending = c.dl.values.count { it is DlState.Queued || it is DlState.Running } + tagJobs.count { it.state == "QUEUED" }
             val attention = c.dl.values.count { it is DlState.Failed } + conflicts.size + tagJobs.count { it.state == "FAILED" }
             Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth().background(C.Card).clickable { c.st.push(Screen.Activity) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().clip(com.amosley.signal.ui.theme.Shapes.box).background(C.Card).clickable { c.st.push(Screen.Activity) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Sync activity", style = T.rowSecondary)
                     Text("$pending pending · $attention need attention", style = T.ui(12.5.sp), color = if (attention > 0) C.AmberText else C.Muted)
@@ -164,7 +165,7 @@ fun SyncScreen(c: Ctx) {
                             var open by remember { mutableStateOf(false) }
                             Box {
                                 Box(
-                                    Modifier.border(1.dp, if (mode == null) C.HairStrong else C.Amber).clickable { open = true }
+                                    Modifier.clip(com.amosley.signal.ui.theme.Shapes.pill).border(1.dp, if (mode == null) C.HairStrong else C.Amber, com.amosley.signal.ui.theme.Shapes.pill).clickable { open = true }
                                         .padding(horizontal = 9.dp, vertical = 6.dp),
                                 ) { Text("${mode?.label ?: "Hidden"} ▾", style = T.mono(11.sp, 600, 0.04.sp), color = if (mode == null) C.Faint else C.AmberText) }
                                 DropdownMenu(open, onDismissRequest = { open = false }, containerColor = C.Surface) {
@@ -503,7 +504,7 @@ fun PairScreen(c: Ctx) {
                     Text("Make sure Signal Agent is running on your PC and both devices are on the same Wi-Fi.", style = T.ui(14.sp), color = C.Muted)
                     Spacer(Modifier.height(14.dp))
                     found.forEach { pc ->
-                        Row(Modifier.fillMaxWidth().border(1.dp, C.HairStrong).clickable(enabled = !busy) { connectTo(pc) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().clip(com.amosley.signal.ui.theme.Shapes.box).border(1.dp, C.HairStrong, com.amosley.signal.ui.theme.Shapes.box).clickable(enabled = !busy) { connectTo(pc) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(8.dp).background(C.Green))
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
@@ -560,7 +561,7 @@ fun PairScreen(c: Ctx) {
                     libs.forEach { lib ->
                         val on = lib.id in picked
                         Row(Modifier.fillMaxWidth().clickable { picked = if (on) picked - lib.id else picked + lib.id }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(20.dp).background(if (on) C.Amber else Color.Transparent).border(1.dp, if (on) C.Amber else C.Muted), contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(20.dp).clip(com.amosley.signal.ui.theme.Shapes.small).background(if (on) C.Amber else Color.Transparent).border(1.dp, if (on) C.Amber else C.Muted, com.amosley.signal.ui.theme.Shapes.small), contentAlignment = Alignment.Center) {
                                 if (on) Icon(Icons.Filled.Check, null, tint = C.OnAmber, modifier = Modifier.size(14.dp))
                             }
                             Spacer(Modifier.width(12.dp))
@@ -582,13 +583,13 @@ fun PairScreen(c: Ctx) {
                     ).forEach { (m, title, sub) ->
                         val on = remoteMode == m
                         Row(
-                            Modifier.fillMaxWidth().border(1.dp, if (on) C.Amber else C.HairStrong).clickable {
+                            Modifier.fillMaxWidth().clip(com.amosley.signal.ui.theme.Shapes.box).border(1.dp, if (on) C.Amber else C.HairStrong, com.amosley.signal.ui.theme.Shapes.box).clickable {
                                 remoteMode = m
                                 if (m == RemoteMode.TAILSCALE && remoteAddr.isEmpty()) remoteAddr = tailscaleGuess
                             }.padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Box(Modifier.size(14.dp).border(1.dp, if (on) C.Amber else C.Muted).padding(3.dp)) { if (on) Box(Modifier.fillMaxSize().background(C.Amber)) }
+                            Box(Modifier.size(14.dp).clip(androidx.compose.foundation.shape.CircleShape).border(1.dp, if (on) C.Amber else C.Muted, androidx.compose.foundation.shape.CircleShape).padding(3.dp)) { if (on) Box(Modifier.fillMaxSize().background(C.Amber)) }
                             Spacer(Modifier.width(12.dp))
                             Column {
                                 Text(title, style = T.ui(15.sp, 600))
@@ -677,7 +678,7 @@ private fun AgentUpdateCard(c: Ctx) {
     val u = info ?: return
     if (!u.available) return
     Spacer(Modifier.height(10.dp))
-    Row(Modifier.fillMaxWidth().border(1.dp, C.Amber).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clip(com.amosley.signal.ui.theme.Shapes.box).border(1.dp, C.Amber, com.amosley.signal.ui.theme.Shapes.box).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("Signal Agent ${u.latest} is available", style = T.rowSecondary, color = C.AmberText)
             Text("${pc.name} has ${u.current}. Updating restarts it; it's back in a few seconds.", style = T.ui(12.5.sp), color = C.Muted)
@@ -731,7 +732,7 @@ private fun MetadataCard(c: Ctx) {
     }
 
     Spacer(Modifier.height(10.dp))
-    Column(Modifier.fillMaxWidth().background(C.Card).padding(14.dp)) {
+    Column(Modifier.fillMaxWidth().clip(com.amosley.signal.ui.theme.Shapes.box).background(C.Card).padding(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Movie & TV details", style = T.rowSecondary)
@@ -802,7 +803,7 @@ private fun PairRequests(c: Ctx) {
     }
     pending.forEach { p ->
         Spacer(Modifier.height(16.dp))
-        Column(Modifier.fillMaxWidth().border(1.dp, C.Amber).padding(14.dp)) {
+        Column(Modifier.fillMaxWidth().clip(com.amosley.signal.ui.theme.Shapes.box).border(1.dp, C.Amber, com.amosley.signal.ui.theme.Shapes.box).padding(14.dp)) {
             Text("${p.deviceName ?: "A device"} wants to connect", style = T.rowSecondary, color = C.AmberText)
             Text("Approve only if it shows this code:", style = T.ui(12.5.sp), color = C.Muted)
             Spacer(Modifier.height(6.dp))

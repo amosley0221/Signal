@@ -3,6 +3,17 @@
 Every release of Signal Player is listed here. The newest version is at the top.
 The GitHub release notes for each APK come from the matching section below.
 
+## [1.0.72] - 2026-12-22
+
+A new look for Signal, based on the "Tiles" design.
+
+- **New Home screen.** Signal now opens on Home: a big tile to pick up the movie or episode you were watching, a tile for the song that's playing (or "Shuffle all"), what arrived this week, and your library at a glance. Continue watching, Up next and Recently added movies follow below.
+- **Light mode.** Settings → Appearance → choose Match phone, Dark or Light.
+- **Choose your accent colour.** Settings → Appearance → pick Lime (the new default), Amber (the old Signal colour), Orange, Pink, Violet, Blue or Mint. Buttons, switches, the mini player and highlights all follow it.
+- **Rounder, softer design.** Rounded cards, album covers and posters; pill-shaped buttons, tabs and chips; round icon buttons and switches; a new typeface (Geist).
+- **Floating tab bar.** The bottom bar is now a floating pill with icons for Home, Music, Movies, TV Shows and Settings; the open one shows its name.
+- **Mini player as a tile.** The mini player is now a rounded card in your accent colour with a progress line along the bottom.
+
 ## [1.0.71] - 2026-10-21
 
 - **TMDB key on the PC too.** The Signal Agent window on your PC now has a "Movie & TV details" section. Paste your TMDB key there and choose whether TMDB's details win over Plex's. You can still do the same from the phone in Settings → PC sync. Update Signal Agent to get it.

@@ -47,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -76,31 +77,35 @@ import java.util.Locale
 fun MiniPlayer(c: Ctx) {
     val t = c.player.current ?: return
     val progress = if (c.player.durationMs > 0) c.player.positionMs.toFloat() / c.player.durationMs else 0f
+    // An accent-coloured card floating above the bottom bar (the tile look's "Playing" tile).
     Row(
         Modifier
             .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp)
             .height(64.dp)
-            .background(C.Surface)
+            .clip(com.amosley.signal.ui.theme.Shapes.card)
+            .background(C.Amber)
             .drawBehind {
-                drawRect(C.Hair, Offset.Zero, Size(size.width, 1.dp.toPx()))
-                drawRect(C.Amber, Offset.Zero, Size(size.width * progress.coerceIn(0f, 1f), 2.dp.toPx()))
+                val h = 3.dp.toPx()
+                drawRect(C.OnAmber.copy(alpha = 0.18f), Offset(0f, size.height - h), Size(size.width, h))
+                drawRect(C.OnAmber, Offset(0f, size.height - h), Size(size.width * progress.coerceIn(0f, 1f), h))
             }
             .clickable { c.st.sheet = Sheet.NowPlaying }
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Art(t.albumKey + t.title, c.art(t), Modifier.size(44.dp))
+        Art(t.albumKey + t.title, c.art(t), Modifier.size(48.dp), shape = com.amosley.signal.ui.theme.Shapes.box)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(t.title, style = T.ui(14.5.sp, 600), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val prefix = c.player.output?.let { "▸ $it · " } ?: ""
-            Mono("$prefix${t.artist ?: "Unknown artist"} · ${Fmt.dur(c.player.positionMs)} / ${Fmt.dur(c.player.durationMs)}", style = T.metaMono, color = C.Muted)
+            Text(t.title, style = T.ui(14.5.sp, 700), color = C.OnAmber, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val where = c.player.output?.let { " · $it" } ?: ""
+            Text("${t.artist ?: "Unknown artist"}$where", style = T.ui(12.5.sp, 500), color = C.OnAmber.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Box(Modifier.size(44.dp).background(C.Amber).clickable { c.hub.toggle() }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).clickable { c.hub.toggle() }, contentAlignment = Alignment.Center) {
             Icon(if (c.player.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, "Play/pause", tint = C.OnAmber)
         }
-        Box(Modifier.size(44.dp).clickable { c.hub.next() }, contentAlignment = Alignment.Center) {
-            Icon(Icons.Filled.SkipNext, "Next", tint = C.Fg)
+        Box(Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).clickable { c.hub.next() }, contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.SkipNext, "Next", tint = C.OnAmber)
         }
     }
 }
@@ -110,8 +115,8 @@ private fun HeaderToggle(text: String, active: Boolean, onClick: () -> Unit, fil
     Box(
         Modifier
             .height(28.dp)
-            .background(if (filled) C.Amber else Color.Transparent)
-            .border(1.dp, if (active || filled) C.Amber else C.HairStrong)
+            .clip(com.amosley.signal.ui.theme.Shapes.pill).background(if (filled) C.Amber else Color.Transparent)
+            .border(1.dp, if (active || filled) C.Amber else C.HairStrong, com.amosley.signal.ui.theme.Shapes.pill)
             .clickable(onClick = onClick)
             .padding(horizontal = 9.dp),
         contentAlignment = Alignment.Center,
@@ -146,7 +151,7 @@ fun NowPlayingContent(c: Ctx, pane: Boolean) {
                 HeaderToggle(if (c.st.showLyrics) "Queue" else "Lyrics", c.st.showLyrics, { c.st.showLyrics = !c.st.showLyrics })
                 val casting = c.player.output != null
                 Box(
-                    Modifier.height(28.dp).background(if (casting) C.Amber else Color.Transparent).border(1.dp, if (casting) C.Amber else C.HairStrong)
+                    Modifier.height(28.dp).clip(com.amosley.signal.ui.theme.Shapes.pill).background(if (casting) C.Amber else Color.Transparent).border(1.dp, if (casting) C.Amber else C.HairStrong, com.amosley.signal.ui.theme.Shapes.pill)
                         .clickable { c.st.sheet = Sheet.Cast() }.padding(horizontal = 8.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -244,7 +249,7 @@ private fun AirPodsModes(c: Ctx) {
             com.amosley.signal.playback.AirPodsControl.Mode.entries.forEach { m ->
                 val on = c.st.airpodsMode == m
                 Box(
-                    Modifier.weight(1f).height(34.dp).background(if (on) C.Amber else Color.Transparent).border(1.dp, if (on) C.Amber else C.HairStrong)
+                    Modifier.weight(1f).height(34.dp).clip(com.amosley.signal.ui.theme.Shapes.pill).background(if (on) C.Amber else Color.Transparent).border(1.dp, if (on) C.Amber else C.HairStrong, com.amosley.signal.ui.theme.Shapes.pill)
                         .clickable {
                             com.amosley.signal.playback.AirPodsControl.setMode(context, m)
                             c.st.airpodsMode = m
@@ -340,7 +345,7 @@ fun LyricsView(c: Ctx, t: Track, lyrics: Lyrics?, pane: Boolean) {
             Mono(msg, color = C.Fg.copy(alpha = 0.45f), maxLines = 3)
             Spacer(Modifier.height(14.dp))
             Box(
-                Modifier.border(1.dp, C.Amber).clickable { c.st.sheet = Sheet.LyricsEditor(t.id) }.padding(horizontal = 14.dp, vertical = 8.dp),
+                Modifier.clip(com.amosley.signal.ui.theme.Shapes.pill).border(1.dp, C.Amber, com.amosley.signal.ui.theme.Shapes.pill).clickable { c.st.sheet = Sheet.LyricsEditor(t.id) }.padding(horizontal = 14.dp, vertical = 8.dp),
             ) { Text("ADD LYRICS", style = T.mono(11.sp, 600, 0.1.sp), color = C.AmberText) }
             Spacer(Modifier.height(6.dp))
             Mono("Paste from Suno · tap along to sync", style = T.metaMono, color = C.Faint)
@@ -357,7 +362,7 @@ fun LyricsView(c: Ctx, t: Track, lyrics: Lyrics?, pane: Boolean) {
             // Mixed songs (mostly English with a verse in another language) show "Original".
             val code = lyrics.lang?.takeIf { it != "en" }?.uppercase() ?: "Orig"
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.border(1.dp, C.HairStrong)) {
+                Row(Modifier.clip(com.amosley.signal.ui.theme.Shapes.pill).border(1.dp, C.HairStrong, com.amosley.signal.ui.theme.Shapes.pill)) {
                     listOf(LyricMode.ORIG to code, LyricMode.BOTH to "$code + EN", LyricMode.TRANS to "EN").forEach { (m, label) ->
                         Box(
                             Modifier.background(if (mode == m) C.Amber else Color.Transparent).clickable { c.repo.updateSettings { it.copy(lyricMode = m) } }

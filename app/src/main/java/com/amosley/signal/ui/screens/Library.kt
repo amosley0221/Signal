@@ -46,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -127,7 +128,7 @@ private const val ALBUM_COLS = 2
 @Composable
 fun LibraryPane(c: Ctx) {
     val st = c.st
-    val section = if (c.unfolded && st.section == Section.SETTINGS) Section.MUSIC else st.section
+    val section = if (c.unfolded && st.section == Section.SETTINGS) Section.HOME else st.section
     val listState = rememberLazyListState()
     val jump = remember { JumpIndex() }
     // The store is a web page with its own scrolling: it fills the pane under the tabs instead of joining the list.
@@ -153,8 +154,13 @@ fun LibraryPane(c: Ctx) {
             jump.reset()
             jump.posterCols = posterCols
             jump.albumCols = albumCols
-            counted(jump) { LibraryHeader(c, section) }
+            if (section != Section.HOME) counted(jump) { LibraryHeader(c, section) }
             when (section) {
+                Section.HOME -> {
+                    // On the unfolded screen the section menu sits above the tiles.
+                    if (c.unfolded) counted(jump) { Box(Modifier.padding(start = 20.dp, top = 14.dp)) { SectionPicker(c, section) } }
+                    homeTiles(c)
+                }
                 Section.MUSIC -> {
                     counted(jump) { SubTabs(c) }
                     when (st.tab) {
@@ -237,6 +243,7 @@ private fun railMode(c: Ctx, section: Section): RailMode? {
         else -> RailMode.SCRUB
     }
     return when (section) {
+        Section.HOME -> null
         Section.MUSIC -> when (c.st.tab) {
             MusicTab.SONGS -> mode(SortTab.SONGS, c.lib.tracks.size, 40)
             MusicTab.ALBUMS -> mode(SortTab.ALBUMS, c.lib.albums.size, 24)
@@ -279,20 +286,19 @@ private fun LazyListScope.counted(j: JumpIndex, content: @Composable LazyItemSco
 @Composable
 private fun SubTabs(c: Ctx) = TabRow(MusicTab.entries.map { it.label }, c.st.tab.ordinal) { c.st.tab = MusicTab.entries[it] }
 
-/** Underlined text tabs (Music: Recently Added, Songs…; Movies/TV: Recommended, Browse, Categories). */
+/** Pill tabs (Music: Recently Added, Songs…; Movies/TV: Recommended, Browse, Categories). The open one is filled. */
 @Composable
 private fun TabRow(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 16.dp)
-            .drawBehind { drawRect(C.Hair, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx())) },
-        horizontalArrangement = Arrangement.spacedBy(18.dp),
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         labels.forEachIndexed { i, label ->
             val on = i == selected
             Box(
-                Modifier.clickable { onSelect(i) }.padding(bottom = 10.dp)
-                    .drawBehind { if (on) drawRect(C.Amber, Offset(0f, size.height + 8.dp.toPx()), Size(size.width, 2.dp.toPx())) },
-            ) { Text(label, style = T.ui(14.sp, if (on) 600 else 500), color = if (on) C.Fg else C.Muted) }
+                Modifier.clip(com.amosley.signal.ui.theme.Shapes.pill).background(if (on) C.Fg else C.Card)
+                    .clickable { onSelect(i) }.padding(horizontal = 16.dp, vertical = 9.dp),
+            ) { Text(label, style = T.ui(14.sp, 600), color = if (on) C.Bg else C.Muted) }
         }
     }
 }
@@ -308,7 +314,7 @@ private fun SectionPicker(c: Ctx, section: Section) {
             Icon(Icons.Filled.KeyboardArrowDown, "Change section", tint = C.Muted, modifier = Modifier.size(30.dp))
         }
         DropdownMenu(open, onDismissRequest = { open = false }, containerColor = C.Surface) {
-            listOf(Section.MUSIC, Section.MOVIES, Section.TV).forEach { s ->
+            listOf(Section.HOME, Section.MUSIC, Section.MOVIES, Section.TV).forEach { s ->
                 DropdownMenuItem(
                     text = { Text(s.label, style = T.ui(16.sp, if (s == section) 700 else 500), color = if (s == section) C.AmberText else C.Fg) },
                     onClick = { open = false; c.st.goSection(s) },
@@ -334,7 +340,7 @@ private fun GenrePicker(genres: List<Pair<String, Int>>, selected: String?, onPi
             genres.forEach { (g, n) ->
                 val on = g == selected
                 Box(
-                    Modifier.background(if (on) C.Amber else Color.Transparent).border(1.dp, if (on) C.Amber else C.HairStrong)
+                    Modifier.clip(com.amosley.signal.ui.theme.Shapes.pill).background(if (on) C.Amber else Color.Transparent).border(1.dp, if (on) C.Amber else C.HairStrong, com.amosley.signal.ui.theme.Shapes.pill)
                         .clickable { onPick(if (on) null else g) }.padding(horizontal = 12.dp, vertical = 7.dp),
                 ) { Text("$g · $n", style = T.ui(13.sp, 600), color = if (on) C.OnAmber else C.Fg) }
             }
@@ -359,8 +365,8 @@ fun SortBar(c: Ctx, tab: SortTab, modifier: Modifier = Modifier) {
             val on = cur.key == k
             Box(
                 Modifier
-                    .background(if (on) C.Amber else Color.Transparent)
-                    .border(1.dp, if (on) C.Amber else C.HairStrong)
+                    .clip(com.amosley.signal.ui.theme.Shapes.pill).background(if (on) C.Amber else Color.Transparent)
+                    .border(1.dp, if (on) C.Amber else C.HairStrong, com.amosley.signal.ui.theme.Shapes.pill)
                     .clickable {
                         val next = if (on) cur.copy(descending = !cur.descending) else SortPref(k, k.defaultDescending)
                         c.repo.updateSettings { it.copy(sorts = it.sorts + (tab to next)) }
@@ -469,7 +475,7 @@ private fun LazyListScope.recentGrid(c: Ctx, tiles: List<RecentTile>, key: Strin
                     Column(Modifier.weight(1f).clickable { c.st.playFrom(c.app, listOf(t), t) }) {
                         Art(t.albumKey, c.art(t), Modifier.fillMaxWidth().aspectRatio(1f)) {
                             Box(Modifier.align(Alignment.TopStart).padding(6.dp).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 5.dp, vertical = 2.dp)) {
-                                Text("SINGLE", style = T.badge, color = C.Fg)
+                                Text("SINGLE", style = T.badge, color = Color.White)
                             }
                         }
                         Spacer(Modifier.height(8.dp))
@@ -505,7 +511,7 @@ private fun LazyListScope.songs(c: Ctx, jump: JumpIndex) {
     counted(jump) {
         Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             FilledBtn("Play", icon = Icons.Filled.PlayArrow, modifier = Modifier.weight(1f)) { c.hub.playList(all, 0) }
-            FilledBtn("Shuffle", icon = Icons.Filled.Shuffle, bg = Color.White.copy(alpha = 0.1f), fg = C.Fg, modifier = Modifier.weight(1f)) { c.hub.shuffleAll(all) }
+            FilledBtn("Shuffle", icon = Icons.Filled.Shuffle, bg = C.Badge, fg = C.Fg, modifier = Modifier.weight(1f)) { c.hub.shuffleAll(all) }
         }
     }
     counted(jump) { SortBar(c, SortTab.SONGS, Modifier.padding(top = 8.dp)) }
@@ -631,7 +637,7 @@ fun DownloadChip(c: Ctx, id: String, onDownload: () -> Unit) {
         is DlState.Done -> Chip("✓ Downloaded", bg = C.Green.copy(alpha = 0.18f), fg = C.Green)
         is DlState.Running -> Chip("${(d.progress * 100).toInt()}%", bg = C.AmberTint, fg = C.AmberText)
         is DlState.Queued -> Chip(d.reason ?: "Queued", bg = C.AmberTint, fg = C.AmberText)
-        else -> Box(Modifier.clickable(onClick = onDownload)) { Chip("↓ Download", bg = Color.Black.copy(alpha = 0.55f)) }
+        else -> Box(Modifier.clickable(onClick = onDownload)) { Chip("↓ Download", bg = Color.Black.copy(alpha = 0.55f), fg = Color.White) }
     }
 }
 
@@ -661,7 +667,7 @@ fun PosterBadge(c: Ctx, id: String, origin: Origin, modifier: Modifier = Modifie
         is DlState.Done -> Box(modifier.size(18.dp).background(C.Green), contentAlignment = Alignment.Center) { Icon(Icons.Filled.Check, null, tint = C.OnGreen, modifier = Modifier.size(13.dp)) }
         is DlState.Running, is DlState.Queued -> Box(modifier.size(18.dp).background(Color.Black.copy(alpha = 0.6f)), contentAlignment = Alignment.Center) { Icon(Icons.Filled.Download, null, tint = C.Amber, modifier = Modifier.size(12.dp)) }
         else -> if (origin == Origin.PC) {
-            Box(modifier.background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 4.dp, vertical = 1.dp)) { Text("PC", style = T.badge, color = C.Fg) }
+            Box(modifier.background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 4.dp, vertical = 1.dp)) { Text("PC", style = T.badge, color = Color.White) }
         }
     }
 }
@@ -752,7 +758,7 @@ private fun LazyListScope.shows(c: Ctx, jump: JumpIndex, source: List<Show>, lab
         Column(m.clickable { c.st.season = null; c.st.push(Screen.ShowPage(sh.id)) }) {
             Art(sh.title, sh.posterUrl?.let { c.repo.remoteUrl(it) }, Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
                 if (!sh.id.startsWith("locs:")) Box(Modifier.align(Alignment.TopEnd).padding(5.dp).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 4.dp, vertical = 1.dp)) {
-                    Text("PC", style = T.badge, color = C.Fg)
+                    Text("PC", style = T.badge, color = Color.White)
                 }
             }
             Spacer(Modifier.height(6.dp))
@@ -764,7 +770,7 @@ private fun LazyListScope.shows(c: Ctx, jump: JumpIndex, source: List<Show>, lab
 
 /** A Plex-style horizontal row of 16:9 cards (Continue watching / Up next / Recently added). */
 @Composable
-private fun WatchRow(c: Ctx, title: String, cards: List<WatchItem>, recentStyle: Boolean = false) {
+internal fun WatchRow(c: Ctx, title: String, cards: List<WatchItem>, recentStyle: Boolean = false) {
     Column(Modifier.padding(top = 14.dp)) {
         Mono(title, color = C.Muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
         LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -824,7 +830,7 @@ private fun RowTitle(title: String, onSeeAll: (() -> Unit)?) {
 }
 
 @Composable
-private fun ShowRow(c: Ctx, title: String, shows: List<Show>, onSeeAll: (() -> Unit)? = null) {
+internal fun ShowRow(c: Ctx, title: String, shows: List<Show>, onSeeAll: (() -> Unit)? = null) {
     val w = if (c.unfolded) 150.dp else 112.dp
     Column(Modifier.padding(top = 14.dp)) {
         RowTitle(title, onSeeAll)
@@ -842,7 +848,7 @@ private fun ShowRow(c: Ctx, title: String, shows: List<Show>, onSeeAll: (() -> U
 }
 
 @Composable
-private fun MovieRow(c: Ctx, title: String, movies: List<Movie>, onSeeAll: (() -> Unit)? = null) {
+internal fun MovieRow(c: Ctx, title: String, movies: List<Movie>, onSeeAll: (() -> Unit)? = null) {
     val w = if (c.unfolded) 150.dp else 112.dp
     Column(Modifier.padding(top = 14.dp)) {
         RowTitle(title, onSeeAll)

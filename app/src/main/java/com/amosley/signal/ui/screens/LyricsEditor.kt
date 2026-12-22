@@ -38,6 +38,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -115,7 +116,7 @@ fun LyricsEditor(c: Ctx, trackId: String) {
                 }
             }
             Spacer(Modifier.height(10.dp))
-            Box(Modifier.weight(1f).fillMaxWidth().border(1.dp, C.HairStrong).padding(12.dp)) {
+            Box(Modifier.weight(1f).fillMaxWidth().clip(com.amosley.signal.ui.theme.Shapes.box).border(1.dp, C.HairStrong, com.amosley.signal.ui.theme.Shapes.box).padding(12.dp)) {
                 if (text.isEmpty()) Text("Lyrics go here, one line per line…", style = T.ui(15.sp), color = C.Faint)
                 BasicTextField(
                     text, { text = it }, textStyle = T.ui(15.sp, color = C.Fg, lineHeight = 22.sp), cursorBrush = SolidColor(C.Amber),

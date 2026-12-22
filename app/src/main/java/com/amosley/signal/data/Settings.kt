@@ -40,6 +40,10 @@ data class Settings(
     val watchedToPlex: Boolean = true,
     val lyricMode: LyricMode = LyricMode.BOTH,
     val skippedPairing: Boolean = false,
+    /** Settings → Appearance: "system", "dark" or "light" (see ThemeMode). */
+    val themeMode: String = "system",
+    /** Settings → Appearance: accent colour key (see Accent). */
+    val accent: String = "lime",
     val recentSearches: List<String> = emptyList(),
     /** PC tracks added after this time with no artist show up in Import review. */
     val importReviewedAt: Long = 0,

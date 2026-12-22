@@ -8,7 +8,7 @@ import androidx.lifecycle.ViewModel
 import com.amosley.signal.SignalApp
 import com.amosley.signal.core.Track
 
-enum class Section(val label: String) { MUSIC("Music"), MOVIES("Movies"), TV("TV Shows"), SETTINGS("Settings") }
+enum class Section(val label: String) { HOME("Home"), MUSIC("Music"), MOVIES("Movies"), TV("TV Shows"), SETTINGS("Settings") }
 
 enum class MusicTab(val label: String) {
     RECENT("Recently Added"), SONGS("Songs"), ALBUMS("Albums"), ARTISTS("Artists"), PLAYLISTS("Playlists"), VIDEOS("Music Videos"), STORE("Store")
@@ -66,7 +66,7 @@ sealed interface Sheet {
 
 /** UI navigation state. Library data lives in the Repository; playback in PlayerHub. */
 class AppState : ViewModel() {
-    var section by mutableStateOf(Section.MUSIC)
+    var section by mutableStateOf(Section.HOME)
     var tab by mutableStateOf(MusicTab.RECENT)
     /** The last page open in the Store tab, so switching tabs doesn't lose your place. */
     var storeUrl: String? = null
@@ -128,8 +128,8 @@ class AppState : ViewModel() {
             stack.removeAt(stack.lastIndex)
             return true
         }
-        if (section != Section.MUSIC) {
-            section = Section.MUSIC
+        if (section != Section.HOME) {
+            section = Section.HOME
             return true
         }
         return false

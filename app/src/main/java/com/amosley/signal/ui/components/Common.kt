@@ -61,6 +61,7 @@ import com.amosley.signal.core.Track
 import com.amosley.signal.data.DlState
 import com.amosley.signal.ui.theme.C
 import com.amosley.signal.ui.theme.T
+import com.amosley.signal.ui.theme.Shapes
 import kotlin.math.abs
 
 /** Deterministic gradient placeholder art (the design's `art(h1, h2)`), keyed by album/title. */
@@ -78,7 +79,7 @@ fun Art(
     key: String,
     model: Any?,
     modifier: Modifier = Modifier,
-    shape: Shape = RectangleShape,
+    shape: Shape = Shapes.art,
     overlay: @Composable BoxScope.() -> Unit = {},
 ) {
     Box(modifier.clip(shape).background(artBrush(key)).drawBehind {
@@ -120,9 +121,10 @@ fun Mono(text: String, modifier: Modifier = Modifier, color: Color = C.Muted, st
 fun Chip(text: String, modifier: Modifier = Modifier, bg: Color = C.Badge, fg: Color = C.Fg, border: Color? = null) {
     Box(
         modifier
+            .clip(Shapes.small)
             .background(bg)
-            .then(if (border != null) Modifier.border(1.dp, border) else Modifier)
-            .padding(horizontal = 5.dp, vertical = 2.dp),
+            .then(if (border != null) Modifier.border(1.dp, border, Shapes.small) else Modifier)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
     ) { Text(text.uppercase(), style = T.badge, color = fg, maxLines = 1) }
 }
 
@@ -134,10 +136,11 @@ fun Chip(text: String, modifier: Modifier = Modifier, bg: Color = C.Badge, fg: C
 fun OutlineBtn(text: String, modifier: Modifier = Modifier, color: Color = C.Fg, border: Color = C.HairStrong, icon: ImageVector? = null, onClick: () -> Unit) {
     Row(
         modifier
-            .height(32.dp)
-            .border(1.dp, border)
+            .height(36.dp)
+            .clip(Shapes.pill)
+            .border(1.dp, border, Shapes.pill)
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
@@ -145,7 +148,7 @@ fun OutlineBtn(text: String, modifier: Modifier = Modifier, color: Color = C.Fg,
             Icon(icon, null, tint = color, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
         }
-        Text(text.uppercase(), style = T.mono(11.sp, 600, 0.1.sp), color = color, maxLines = 1)
+        Text(text, style = T.ui(13.sp, 600), color = color, maxLines = 1)
     }
 }
 
@@ -153,11 +156,12 @@ fun OutlineBtn(text: String, modifier: Modifier = Modifier, color: Color = C.Fg,
 fun FilledBtn(text: String, modifier: Modifier = Modifier, bg: Color = C.Fg, fg: Color = C.Bg, icon: ImageVector? = null, enabled: Boolean = true, onClick: () -> Unit) {
     Row(
         modifier
-            .height(40.dp)
+            .height(44.dp)
             .alpha(if (enabled) 1f else 0.4f)
+            .clip(Shapes.pill)
             .background(bg)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
@@ -170,12 +174,14 @@ fun FilledBtn(text: String, modifier: Modifier = Modifier, bg: Color = C.Fg, fg:
 }
 
 @Composable
-fun SquareBtn(icon: ImageVector, modifier: Modifier = Modifier, size: Dp = 38.dp, bg: Color = Color.Transparent, tint: Color = C.Fg, border: Color? = C.HairStrong, desc: String? = null, onClick: () -> Unit) {
+fun SquareBtn(icon: ImageVector, modifier: Modifier = Modifier, size: Dp = 38.dp, bg: Color = C.Card, tint: Color = C.Fg, border: Color? = null, desc: String? = null, onClick: () -> Unit) {
+    // Round since the tile redesign (the name is older).
     Box(
         modifier
             .size(size)
+            .clip(CircleShape)
             .background(bg)
-            .then(if (border != null) Modifier.border(1.dp, border) else Modifier)
+            .then(if (border != null) Modifier.border(1.dp, border, CircleShape) else Modifier)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, desc, tint = tint, modifier = Modifier.size(size * 0.5f)) }
@@ -213,7 +219,7 @@ fun SourceDot(origin: Origin, dl: DlState, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun Spinner(modifier: Modifier = Modifier, progress: Float? = null, color: Color = C.Amber) {
+fun Spinner(modifier: Modifier = Modifier, progress: Float? = null, color: Color = C.AmberText) {
     val tr = rememberInfiniteTransition(label = "spin")
     val rot by tr.animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "r")
     Canvas(modifier) {
@@ -240,8 +246,12 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier, trailing: String? 
 fun Hairline(modifier: Modifier = Modifier) = Box(modifier.fillMaxWidth().height(1.dp).background(C.Hair))
 
 @Composable
-fun CardBox(modifier: Modifier = Modifier, border: Color = C.HairStrong, bg: Color = C.Card, content: @Composable () -> Unit) {
-    Box(modifier.fillMaxWidth().background(bg).border(1.dp, border).padding(14.dp)) { content() }
+fun CardBox(modifier: Modifier = Modifier, border: Color = Color.Transparent, bg: Color = C.Card, content: @Composable () -> Unit) {
+    Box(
+        modifier.fillMaxWidth().clip(Shapes.card).background(bg)
+            .then(if (border != Color.Transparent) Modifier.border(1.dp, border, Shapes.card) else Modifier)
+            .padding(16.dp),
+    ) { content() }
 }
 
 /** Standard song row: art · title · (HI-RES) artist · source · ⋯ */
@@ -268,7 +278,7 @@ fun SongRow(
             .padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Art(t.albumKey + t.title, artModel, Modifier.size(52.dp)) {
+        Art(t.albumKey + t.title, artModel, Modifier.size(52.dp), shape = Shapes.art) {
             if (isCurrent) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) { PlayingBars(playing = playing) }
         }
         Spacer(Modifier.width(12.dp))
@@ -317,12 +327,13 @@ fun PlayDisc(size: Dp = 44.dp, modifier: Modifier = Modifier) {
 fun Toggle(on: Boolean, onChange: (Boolean) -> Unit) {
     Box(
         Modifier
-            .size(40.dp, 22.dp)
-            .background(if (on) C.Amber else Color.White.copy(alpha = 0.12f))
+            .size(46.dp, 28.dp)
+            .clip(Shapes.pill)
+            .background(if (on) C.Amber else C.HairStrong)
             .clickable { onChange(!on) }
             .padding(3.dp),
         contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart,
-    ) { Box(Modifier.size(16.dp).background(if (on) C.OnAmber else C.Fg)) }
+    ) { Box(Modifier.size(22.dp).background(if (on) C.OnAmber else C.Bg, CircleShape)) }
 }
 
 @Composable

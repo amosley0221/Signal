@@ -61,6 +61,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -150,7 +151,7 @@ private fun MetaRow(c: Ctx, certificate: String?, rating: Double?, matchedBy: St
 @Composable
 private fun Backdrop(c: Ctx, key: String, url: String?, height: Int) {
     Box(Modifier.fillMaxWidth().height(height.dp)) {
-        Art(key, url?.let { c.repo.remoteUrl(it) }, Modifier.fillMaxSize())
+        Art(key, url?.let { c.repo.remoteUrl(it) }, Modifier.fillMaxSize(), shape = androidx.compose.ui.graphics.RectangleShape)
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.2f), Color.Transparent, C.Bg))))
         BackButton(c, Modifier.padding(16.dp))
     }
@@ -190,7 +191,7 @@ fun MovieScreen(c: Ctx, id: String) {
                     FilledBtn(label, icon = Icons.Filled.PlayArrow, modifier = Modifier.weight(1f)) { c.st.push(Screen.Video(chosen.id, VideoKind.MOVIE)) }
                     if (m.origin == Origin.PC) {
                         Spacer(Modifier.width(10.dp))
-                        Box(Modifier.size(40.dp).border(1.dp, C.HairStrong), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape).border(1.dp, C.HairStrong, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
                             DlButton(c, m.id, m.origin, 40) { c.repo.download(m); c.toast("Downloading ${m.title}") }
                         }
                     }
@@ -207,7 +208,7 @@ fun MovieScreen(c: Ctx, id: String) {
                                 if (v.origin == Origin.PHONE) "On phone" else null,
                             ).joinToString(" · ").ifEmpty { "Version" }
                             Box(
-                                Modifier.background(if (on) C.Amber else Color.Transparent).border(1.dp, if (on) C.Amber else C.HairStrong)
+                                Modifier.clip(com.amosley.signal.ui.theme.Shapes.pill).background(if (on) C.Amber else Color.Transparent).border(1.dp, if (on) C.Amber else C.HairStrong, com.amosley.signal.ui.theme.Shapes.pill)
                                     .clickable { pick = v.id }.padding(horizontal = 10.dp, vertical = 7.dp),
                             ) { Text(label, style = T.ui(12.5.sp, 600), color = if (on) C.OnAmber else C.Fg) }
                         }
@@ -287,7 +288,7 @@ fun ShowScreen(c: Ctx, id: String) {
                     show.seasons.forEach { s ->
                         val on = s.number == seasonNo
                         Box(
-                            Modifier.height(32.dp).background(if (on) C.Fg else Color.Transparent).border(1.dp, if (on) C.Fg else C.HairStrong)
+                            Modifier.height(32.dp).clip(com.amosley.signal.ui.theme.Shapes.pill).background(if (on) C.Fg else Color.Transparent).border(1.dp, if (on) C.Fg else C.HairStrong, com.amosley.signal.ui.theme.Shapes.pill)
                                 .clickable { c.st.season = s.number }.padding(horizontal = 12.dp),
                             contentAlignment = Alignment.Center,
                         ) { Text(if (on) "Season ${s.number}" else "Season ${s.number} · ${s.episodes.size} ep", style = T.ui(13.sp, 600), color = if (on) C.Bg else C.Fg) }
@@ -591,7 +592,7 @@ fun VideoScreen(c: Ctx, screen: Screen.Video) {
             }
             hint?.let {
                 Box(Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 12.dp, vertical = 6.dp)) {
-                    Text(it, style = T.mono(13.sp, 600), color = C.Fg)
+                    Text(it, style = T.mono(13.sp, 600), color = Color.White)
                 }
             }
             // Loading / error state, shown even when the controls are hidden.

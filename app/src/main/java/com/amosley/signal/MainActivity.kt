@@ -15,6 +15,10 @@ import com.amosley.signal.ui.AppState
 import com.amosley.signal.ui.Screen
 import com.amosley.signal.ui.SignalRoot
 import com.amosley.signal.ui.theme.SignalTheme
+import com.amosley.signal.ui.theme.ThemeMode
+import com.amosley.signal.ui.theme.Accent
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 
 class MainActivity : ComponentActivity() {
     private val state: AppState by viewModels()
@@ -28,7 +32,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent {
-            SignalTheme { SignalRoot(state) }
+            val settings by app.repo.settings.collectAsState()
+            SignalTheme(ThemeMode.of(settings.themeMode), Accent.of(settings.accent)) { SignalRoot(state) }
         }
         requestPermissionsIfNeeded()
         app.repo.rescanPhone()

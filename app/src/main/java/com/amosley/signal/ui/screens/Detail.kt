@@ -30,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Brush
@@ -72,7 +73,7 @@ import com.amosley.signal.ui.theme.T
 
 @Composable
 fun BackButton(c: Ctx, modifier: Modifier = Modifier) {
-    SquareBtn(Icons.AutoMirrored.Filled.ArrowBack, modifier, size = 38.dp, bg = Color.Black.copy(alpha = 0.35f), desc = "Back") { c.st.back() }
+    SquareBtn(Icons.AutoMirrored.Filled.ArrowBack, modifier, size = 38.dp, bg = Color.Black.copy(alpha = 0.35f), tint = Color.White, desc = "Back") { c.st.back() }
 }
 
 /** Download-state button for a PC item: ↓ / spinner / ✓ (tap ✓ to remove the download). */
@@ -136,7 +137,7 @@ private fun DetailHeader(
                 }
             }
             Spacer(Modifier.height(10.dp))
-            Art(key, artModel, Modifier.size(220.dp), shape = if (round) CircleShape else androidx.compose.ui.graphics.RectangleShape)
+            Art(key, artModel, Modifier.size(220.dp), shape = if (round) CircleShape else com.amosley.signal.ui.theme.Shapes.tile)
             Spacer(Modifier.height(16.dp))
             Text(title, style = T.albumTitle, textAlign = TextAlign.Center)
             if (subtitle != null) {
@@ -153,7 +154,7 @@ private fun DetailHeader(
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 FilledBtn("Play", icon = Icons.Filled.PlayArrow, modifier = Modifier.width(120.dp)) { c.hub.playList(tracks, 0) }
-                FilledBtn("Shuffle", icon = Icons.Filled.Shuffle, bg = Color.White.copy(alpha = 0.12f), fg = C.Fg, modifier = Modifier.width(120.dp)) { c.hub.shuffleAll(tracks) }
+                FilledBtn("Shuffle", icon = Icons.Filled.Shuffle, bg = C.Badge, fg = C.Fg, modifier = Modifier.width(120.dp)) { c.hub.shuffleAll(tracks) }
                 if (tracks.any { it.origin == Origin.PC }) {
                     SquareBtn(Icons.Filled.Download, size = 40.dp, desc = "Download all") {
                         tracks.forEach { c.repo.download(it) }
@@ -212,7 +213,7 @@ fun MusicVideoRow(c: Ctx, v: MusicVideo) {
         Art(v.title, if (v.hasArt) c.repo.artUrl(v.id, "thumb") else null, Modifier.size(150.dp, 84.dp)) {
             PlayDisc(30.dp, Modifier.align(Alignment.Center))
             Box(Modifier.align(Alignment.BottomEnd).padding(4.dp).background(Color.Black.copy(alpha = 0.7f)).padding(horizontal = 4.dp, vertical = 1.dp)) {
-                Text(Fmt.dur(v.durationMs), style = T.badge, color = C.Fg)
+                Text(Fmt.dur(v.durationMs), style = T.badge, color = Color.White)
             }
         }
         Spacer(Modifier.width(12.dp))
@@ -372,7 +373,7 @@ private fun CombineAlbumsCard(c: Ctx, album: com.amosley.signal.core.Album, othe
                     androidx.compose.foundation.text.BasicTextField(
                         name, { name = it }, singleLine = true,
                         textStyle = T.ui(14.sp).copy(color = C.Fg), cursorBrush = androidx.compose.ui.graphics.SolidColor(C.Amber),
-                        modifier = Modifier.weight(1f).border(1.dp, C.HairStrong).padding(horizontal = 10.dp, vertical = 9.dp),
+                        modifier = Modifier.weight(1f).clip(com.amosley.signal.ui.theme.Shapes.pill).border(1.dp, C.HairStrong, com.amosley.signal.ui.theme.Shapes.pill).padding(horizontal = 10.dp, vertical = 9.dp),
                     )
                     Spacer(Modifier.width(8.dp))
                     OutlineBtn("Combine", color = C.AmberText, border = C.Amber) {

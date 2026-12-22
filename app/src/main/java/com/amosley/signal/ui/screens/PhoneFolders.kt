@@ -34,6 +34,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
@@ -114,7 +117,7 @@ fun SettingsScreen(c: Ctx) {
                 Mono("PC sync", color = C.Muted)
                 Spacer(Modifier.height(8.dp))
                 Row(
-                    Modifier.fillMaxWidth().background(C.Card).border(1.dp, C.HairStrong).clickable { c.st.push(Screen.Sync) }.padding(14.dp),
+                    Modifier.fillMaxWidth().clip(com.amosley.signal.ui.theme.Shapes.box).background(C.Card).border(1.dp, C.HairStrong, com.amosley.signal.ui.theme.Shapes.box).clickable { c.st.push(Screen.Sync) }.padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
@@ -126,6 +129,10 @@ fun SettingsScreen(c: Ctx) {
                     }
                     Icon(Icons.Filled.ChevronRight, null, tint = C.Faint)
                 }
+                Spacer(Modifier.height(22.dp))
+                Mono("Appearance", color = C.Muted)
+                Spacer(Modifier.height(10.dp))
+                AppearancePicker(c)
                 // Songs without an artist (moved here from the Songs tab).
                 val missing = untagged(c)
                 if (missing.isNotEmpty()) {
@@ -168,7 +175,7 @@ fun SettingsScreen(c: Ctx) {
                     com.amosley.signal.core.DuplicateMode.entries.forEach { m ->
                         val on = c.settings.duplicates == m
                         Box(
-                            Modifier.background(if (on) C.Amber else Color.Transparent).border(1.dp, if (on) C.Amber else C.HairStrong)
+                            Modifier.clip(com.amosley.signal.ui.theme.Shapes.pill).background(if (on) C.Amber else Color.Transparent).border(1.dp, if (on) C.Amber else C.HairStrong, com.amosley.signal.ui.theme.Shapes.pill)
                                 .clickable { c.repo.updateSettings { it.copy(duplicates = m) } }.padding(horizontal = 10.dp, vertical = 6.dp),
                         ) { Text(m.label, style = T.ui(12.5.sp, 600), color = if (on) C.OnAmber else C.Fg) }
                     }
@@ -233,7 +240,7 @@ private fun PhoneFolderPicker(c: Ctx, folders: List<PhoneFolder>) {
         }
         // ---- browser ----
         val here = browsing!!
-        Column(Modifier.fillMaxWidth().border(1.dp, C.HairStrong).padding(12.dp)) {
+        Column(Modifier.fillMaxWidth().clip(com.amosley.signal.ui.theme.Shapes.box).border(1.dp, C.HairStrong, com.amosley.signal.ui.theme.Shapes.box).padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (here.isNotEmpty()) {
                     OutlineBtn("↑ Up") { browsing = here.substringBeforeLast('/', "") }
@@ -297,9 +304,41 @@ private fun PhoneFolderPicker(c: Ctx, folders: List<PhoneFolder>) {
 private fun Option(label: String, on: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
-            .background(if (on) C.Amber else Color.Transparent)
-            .border(1.dp, if (on) C.Amber else C.HairStrong)
+            .clip(com.amosley.signal.ui.theme.Shapes.pill).background(if (on) C.Amber else Color.Transparent)
+            .border(1.dp, if (on) C.Amber else C.HairStrong, com.amosley.signal.ui.theme.Shapes.pill)
             .clickable(onClick = onClick)
             .padding(horizontal = 9.dp, vertical = 6.dp),
     ) { Text(label, style = T.ui(12.sp, 600), color = if (on) C.OnAmber else C.Fg, maxLines = 1) }
+}
+
+/** Settings → Appearance: light / dark / match the phone, and the accent colour. */
+@Composable
+private fun AppearancePicker(c: Ctx) {
+    val mode = com.amosley.signal.ui.theme.ThemeMode.of(c.settings.themeMode)
+    val accent = com.amosley.signal.ui.theme.Accent.of(c.settings.accent)
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        com.amosley.signal.ui.theme.ThemeMode.entries.forEach { m ->
+            val on = m == mode
+            Box(
+                Modifier.clip(CircleShape).background(if (on) C.Fg else C.Card)
+                    .clickable { c.repo.updateSettings { it.copy(themeMode = m.key) } }.padding(horizontal = 16.dp, vertical = 10.dp),
+            ) { Text(m.label, style = T.ui(13.5.sp, 600), color = if (on) C.Bg else C.Fg) }
+        }
+    }
+    Spacer(Modifier.height(16.dp))
+    Text("Accent colour", style = T.row, color = C.Fg)
+    Spacer(Modifier.height(10.dp))
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        com.amosley.signal.ui.theme.Accent.entries.forEach { a ->
+            val on = a == accent
+            Box(
+                Modifier.size(36.dp).clip(CircleShape).background(a.fill)
+                    .then(if (on) Modifier.border(3.dp, C.Fg, CircleShape) else Modifier)
+                    .clickable { c.repo.updateSettings { it.copy(accent = a.key) } },
+                contentAlignment = Alignment.Center,
+            ) { if (on) Icon(Icons.Filled.Check, a.label, tint = a.on, modifier = Modifier.size(18.dp)) }
+        }
+    }
+    Spacer(Modifier.height(6.dp))
+    Text(accent.label, style = T.ui(12.5.sp), color = C.Muted)
 }

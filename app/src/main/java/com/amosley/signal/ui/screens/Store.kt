@@ -36,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -157,7 +158,7 @@ fun StoreBrowser(c: Ctx, url: String, modifier: Modifier, showBack: Boolean = fa
         )
         if (jobs.isNotEmpty() && !compact) {
             Hairline()
-            Column(Modifier.fillMaxWidth().background(C.Card).padding(horizontal = 16.dp, vertical = 6.dp)) {
+            Column(Modifier.fillMaxWidth().clip(com.amosley.signal.ui.theme.Shapes.box).background(C.Card).padding(horizontal = 16.dp, vertical = 6.dp)) {
                 jobs.takeLast(3).forEach { j -> StoreJobRow(j) { app.store.dismiss(j.id) } }
             }
         }

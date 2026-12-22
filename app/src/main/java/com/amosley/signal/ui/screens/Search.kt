@@ -35,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
@@ -68,7 +69,7 @@ fun SearchScreen(c: Ctx) {
         Row(Modifier.padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             BackButton(c)
             Spacer(Modifier.width(10.dp))
-            Row(Modifier.weight(1f).height(44.dp).border(1.dp, C.HairStrong).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).height(44.dp).clip(com.amosley.signal.ui.theme.Shapes.pill).border(1.dp, C.HairStrong, com.amosley.signal.ui.theme.Shapes.pill).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
                     if (q.isEmpty()) Text("Songs, artists, lyrics, movies, episodes…", style = T.ui(14.5.sp), color = C.Faint, maxLines = 1)
                     BasicTextField(
@@ -88,7 +89,7 @@ fun SearchScreen(c: Ctx) {
                     Spacer(Modifier.height(8.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         c.settings.recentSearches.forEach { r ->
-                            Box(Modifier.border(1.dp, C.HairStrong).clickable { c.st.query = r }.padding(horizontal = 10.dp, vertical = 6.dp)) { Text(r, style = T.ui(13.sp)) }
+                            Box(Modifier.clip(com.amosley.signal.ui.theme.Shapes.pill).border(1.dp, C.HairStrong, com.amosley.signal.ui.theme.Shapes.pill).clickable { c.st.query = r }.padding(horizontal = 10.dp, vertical = 6.dp)) { Text(r, style = T.ui(13.sp)) }
                         }
                     }
                     Spacer(Modifier.height(18.dp))

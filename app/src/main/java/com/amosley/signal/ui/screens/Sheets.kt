@@ -53,6 +53,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -160,14 +161,14 @@ private fun SheetHeader(title: String, sub: String? = null, action: String, onAc
         extra()
         Spacer(Modifier.width(8.dp))
         Box(
-            Modifier.border(1.dp, C.HairStrong).clickable(onClick = onAction).padding(horizontal = 14.dp, vertical = 10.dp),
+            Modifier.clip(com.amosley.signal.ui.theme.Shapes.pill).border(1.dp, C.HairStrong, com.amosley.signal.ui.theme.Shapes.pill).clickable(onClick = onAction).padding(horizontal = 14.dp, vertical = 10.dp),
         ) { Mono(action, color = C.Fg, style = T.mono(12.sp, 600)) }
     }
 }
 
 @Composable
 fun Field(value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth().height(44.dp).border(1.dp, C.HairStrong).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
+    Box(modifier.fillMaxWidth().height(44.dp).clip(com.amosley.signal.ui.theme.Shapes.box).border(1.dp, C.HairStrong, com.amosley.signal.ui.theme.Shapes.box).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
         if (value.isEmpty()) Text(placeholder, style = T.ui(14.sp), color = C.Faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
         BasicTextField(value, onChange, textStyle = T.ui(14.sp, color = C.Fg), singleLine = true, cursorBrush = SolidColor(C.Amber), modifier = Modifier.fillMaxWidth())
     }
@@ -394,7 +395,7 @@ private fun ColumnScope.ImportSheet(c: Ctx) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Box(Modifier.background(C.Amber).padding(horizontal = 8.dp, vertical = 5.dp)) { Text(sg[i].name, style = T.ui(12.5.sp, 600), color = C.OnAmber) }
                     sg.withIndex().filter { it.index != i }.take(3).forEach { (k, s) ->
-                        Box(Modifier.border(1.dp, C.HairStrong).clickable { c.st.importIdx.value = idx + (f.id to k) }.padding(horizontal = 8.dp, vertical = 5.dp)) {
+                        Box(Modifier.clip(com.amosley.signal.ui.theme.Shapes.pill).border(1.dp, C.HairStrong, com.amosley.signal.ui.theme.Shapes.pill).clickable { c.st.importIdx.value = idx + (f.id to k) }.padding(horizontal = 8.dp, vertical = 5.dp)) {
                             Text(s.name, style = T.ui(12.5.sp, 500), color = C.Fg)
                         }
                     }
@@ -512,7 +513,7 @@ private fun ColumnScope.QueueSheet(c: Ctx) {
     }
     c.player.current?.let { t ->
         Mono("Now playing", color = C.Muted)
-        Row(Modifier.fillMaxWidth().background(C.Card).padding(8.dp).padding(bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().clip(com.amosley.signal.ui.theme.Shapes.box).background(C.Card).padding(8.dp).padding(bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Art(t.albumKey + t.title, c.art(t), Modifier.size(44.dp))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
@@ -580,7 +581,7 @@ private fun OutputRow(name: String, sub: String, active: Boolean, trailing: @Com
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier.size(10.dp).then(
-                if (active) Modifier.shadow(6.dp, spotColor = C.Amber, ambientColor = C.Amber).background(C.Amber) else Modifier.border(1.dp, C.Muted),
+                if (active) Modifier.shadow(6.dp, spotColor = C.Amber, ambientColor = C.Amber).background(C.Amber) else Modifier.clip(com.amosley.signal.ui.theme.Shapes.pill).border(1.dp, C.Muted, com.amosley.signal.ui.theme.Shapes.pill),
             ),
         )
         Spacer(Modifier.width(14.dp))
@@ -726,7 +727,7 @@ private fun ColumnScope.CastSheet(c: Ctx, video: Boolean) {
 @Composable
 private fun GroupToggle(grouped: Boolean, onClick: () -> Unit) {
     Box(
-        Modifier.height(28.dp).background(if (grouped) C.Amber else Color.Transparent).border(1.dp, if (grouped) C.Amber else C.HairStrong)
+        Modifier.height(28.dp).clip(com.amosley.signal.ui.theme.Shapes.pill).background(if (grouped) C.Amber else Color.Transparent).border(1.dp, if (grouped) C.Amber else C.HairStrong, com.amosley.signal.ui.theme.Shapes.pill)
             .clickable(onClick = onClick).padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center,
     ) { Text(if (grouped) "GROUPED ✓" else "+ GROUP", style = T.mono(10.sp, 600, 0.08.sp), color = if (grouped) C.OnAmber else C.Fg) }
@@ -750,7 +751,7 @@ private fun SonosByIp(c: Ctx) {
                 ip, { ip = it.filter { ch -> ch.isDigit() || ch == '.' } }, singleLine = true,
                 textStyle = T.ui(15.sp).copy(color = C.Fg), cursorBrush = SolidColor(C.Amber),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier.weight(1f).border(1.dp, C.HairStrong).padding(horizontal = 10.dp, vertical = 9.dp),
+                modifier = Modifier.weight(1f).clip(com.amosley.signal.ui.theme.Shapes.pill).border(1.dp, C.HairStrong, com.amosley.signal.ui.theme.Shapes.pill).padding(horizontal = 10.dp, vertical = 9.dp),
                 decorationBox = { inner -> if (ip.isEmpty()) Text("192.168.1.50", style = T.ui(15.sp), color = C.Faint); inner() },
             )
             Spacer(Modifier.width(8.dp))
@@ -832,7 +833,7 @@ private fun ColumnScope.EqSheet(c: Ctx) {
             Eq.PRESETS.forEach { (name, g) ->
                 val picked = on && name == preset
                 Box(
-                    Modifier.height(30.dp).background(if (picked) C.Amber else Color.Transparent).border(1.dp, if (picked) C.Amber else C.HairStrong)
+                    Modifier.height(30.dp).clip(com.amosley.signal.ui.theme.Shapes.pill).background(if (picked) C.Amber else Color.Transparent).border(1.dp, if (picked) C.Amber else C.HairStrong, com.amosley.signal.ui.theme.Shapes.pill)
                         .clickable { gains = g; save(g, enabled = true) }.padding(horizontal = 10.dp),
                     contentAlignment = Alignment.Center,
                 ) { Text(name.uppercase(), style = T.mono(10.5.sp, 600, 0.08.sp), color = if (picked) C.OnAmber else C.Fg, maxLines = 1) }

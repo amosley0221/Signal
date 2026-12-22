@@ -30,6 +30,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
@@ -148,7 +160,7 @@ fun SignalRoot(st: AppState) {
         if (settings.pc == null && !settings.skippedPairing && st.screen != Screen.Pair) st.push(Screen.Pair)
     }
 
-    BackHandler(enabled = st.sheet != null || st.nowPlayingPane || st.stack.size > 1 || st.section != Section.MUSIC) { st.back() }
+    BackHandler(enabled = st.sheet != null || st.nowPlayingPane || st.stack.size > 1 || st.section != Section.HOME) { st.back() }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(C.Bg)) {
         val unfolded = maxWidth >= 600.dp
@@ -165,7 +177,7 @@ fun SignalRoot(st: AppState) {
             visible = st.toast != null, enter = fadeIn(), exit = fadeOut(),
             modifier = Modifier.align(Alignment.TopCenter).padding(top = 56.dp),
         ) {
-            Box(Modifier.background(C.Fg).padding(horizontal = 14.dp, vertical = 9.dp)) {
+            Box(Modifier.clip(com.amosley.signal.ui.theme.Shapes.pill).background(C.Fg).padding(horizontal = 18.dp, vertical = 11.dp)) {
                 Text(st.toast ?: "", style = T.ui(13.5.sp, 500), color = C.Bg)
             }
         }
@@ -237,23 +249,42 @@ private fun Unfolded(c: Ctx) {
 
 @Composable
 private fun BottomNav(c: Ctx) {
-    Row(Modifier.fillMaxWidth().height(56.dp).background(C.Bg).drawBehind {
-        drawRect(C.Hair, Offset.Zero, Size(size.width, 1.dp.toPx()))
-    }) {
-        Section.entries.forEach { s ->
-            val active = c.st.section == s
-            Box(
-                Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .clickable { c.st.goSection(s) }
-                    .drawBehind { if (active) drawRect(C.Amber, Offset.Zero, Size(size.width, 2.dp.toPx())) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Mono(s.label, color = if (active) C.Fg else C.Faint, style = T.mono(10.5.sp, 600))
+    // A floating pill dock: icons, with the open section as a filled pill that also shows its name.
+    Box(Modifier.fillMaxWidth().background(C.Bg).padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 10.dp)) {
+        Row(
+            Modifier.fillMaxWidth().height(60.dp).clip(com.amosley.signal.ui.theme.Shapes.pill).background(C.Card)
+                .border(1.dp, C.Hair, com.amosley.signal.ui.theme.Shapes.pill).padding(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Section.entries.forEach { s ->
+                val active = c.st.section == s
+                Row(
+                    Modifier
+                        .weight(if (active) 1.9f else 1f)
+                        .fillMaxHeight()
+                        .clip(com.amosley.signal.ui.theme.Shapes.pill)
+                        .background(if (active) C.Fg else Color.Transparent)
+                        .clickable { c.st.goSection(s) },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Icon(sectionIcon(s), s.label, tint = if (active) C.Bg else C.Muted, modifier = Modifier.size(22.dp))
+                    if (active) {
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (s == Section.TV) "TV" else s.label, style = T.ui(13.sp, 700), color = C.Bg, maxLines = 1)
+                    }
+                }
             }
         }
     }
+}
+
+private fun sectionIcon(s: Section) = when (s) {
+    Section.HOME -> Icons.Filled.Home
+    Section.MUSIC -> Icons.Filled.MusicNote
+    Section.MOVIES -> Icons.Filled.Movie
+    Section.TV -> Icons.Filled.Tv
+    Section.SETTINGS -> Icons.Filled.Settings
 }
 
 @Composable
