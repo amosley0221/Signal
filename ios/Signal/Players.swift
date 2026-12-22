@@ -305,7 +305,9 @@ struct VideoScreen: View {
             Color.black.ignoresSafeArea()
             if let model {
                 VStack(spacing: 0) {
-                    if showBar || model.message != nil { bar(model).transition(.move(edge: .top).combined(with: .opacity)) }
+                    // Hidden, not removed: removing it would close its menu while you're choosing.
+                    let shown = showBar || model.message != nil
+                    bar(model).frame(height: shown ? nil : 0).clipped().opacity(shown ? 1 : 0).allowsHitTesting(shown).accessibilityHidden(!shown)
                     PlayerController(model: model).ignoresSafeArea(edges: [.horizontal, .bottom])
                 }
                 .simultaneousGesture(TapGesture().onEnded { withAnimation { showBar = true }; touched += 1 })

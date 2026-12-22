@@ -24,10 +24,9 @@ final class WalkthroughTests: XCTestCase {
 
     private func tab(_ name: String) { app.buttons[name].firstMatch.tap() }
 
-    func testWalkthrough() throws {
+    private func connect() throws {
         let agent = try XCTUnwrap(env["AGENT"], "Set TEST_RUNNER_AGENT to the address of a test agent")
         app.launch()
-
         if !app.staticTexts["What's on?"].waitForExistence(timeout: 5) {
             let address = app.textFields.firstMatch
             XCTAssertTrue(address.waitForExistence(timeout: 5))
@@ -35,7 +34,45 @@ final class WalkthroughTests: XCTestCase {
             address.tap()
             address.typeText(agent + "\n")
         }
-        see("What's on?", 20)
+        if !app.staticTexts["What's on?"].waitForExistence(timeout: 60) {
+            shot("01-stuck")
+            XCTFail("Not connected. On screen: \(app.staticTexts.allElementsBoundByIndex.map(\.label)), address: \(app.textFields.firstMatch.exists ? app.textFields.firstMatch.value ?? "" : "-")")
+        }
+    }
+
+    /// "Low Orbit" is a video with subtitles, stopped at 1:05.
+    func testVideo() throws {
+        try connect()
+        tab("Movies")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Low Orbit'")).firstMatch.tap()
+        let resume = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Resume'")).firstMatch
+        XCTAssertTrue(resume.waitForExistence(timeout: 5), "The movie doesn't offer to resume")
+        shot("20-resume")
+        resume.tap()
+        let close = app.buttons["Close"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 6)
+        shot("21-playing")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75)).tap()
+        let options = app.buttons["Quality, sound and subtitles"]
+        XCTAssertTrue(options.waitForExistence(timeout: 4), "A tap doesn't bring the options back")
+        options.tap()
+        shot("21-menu")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Subtitles'")).firstMatch.tap()
+        // Slower than the bar's own timer: the menu has to stay open.
+        Thread.sleep(forTimeInterval: 5)
+        shot("21-submenu")
+        app.buttons.matching(NSPredicate(format: "label ==[c] 'English' OR label ==[c] 'en'")).firstMatch.tap()
+        see("The harbor is left alone.")
+        shot("22-subtitles")
+        if !close.isHittable { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75)).tap() }
+        close.tap()
+        XCTAssertTrue(resume.waitForExistence(timeout: 5), "Closing the video lost the place")
+        shot("23-closed")
+    }
+
+    func testWalkthrough() throws {
+        try connect()
         shot("02-home")
 
         tab("Movies")

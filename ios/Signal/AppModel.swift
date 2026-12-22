@@ -95,7 +95,8 @@ final class AppModel {
                     guard let t = s.token else { continue }
                     token = t
                     Keychain.write(t)
-                    await load()
+                    // Its own task: loading closes the connecting screen, which cancels this one.
+                    await Task { await load() }.value
                     return nil
                 case "denied": return "That wasn't approved on \(pcName)."
                 case "expired": return "That code ran out. Try again."
