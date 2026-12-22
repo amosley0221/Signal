@@ -245,20 +245,32 @@ struct RoutePage: View {
     }
 }
 
-/// Two views side by side. On an iPhone Duo the system lines the gap up with the fold.
+/// A page, and what you opened from it. Side by side with the gap on the Duo's fold; where that's too narrow, the second
+/// covers the first. The first stays the same view throughout, so the library doesn't scroll back to the top.
 struct TwoPanes<A: View, B: View>: View {
-    var showSecond = true
+    let showSecond: Bool
     @ViewBuilder let first: A
     @ViewBuilder let second: B
 
     var body: some View {
-        if !showSecond {
-            first.frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if #available(iOS 27.1, *) {
-            ArrangementView { first } secondary: { second }.arrangementViewStyle(.split.axes(.horizontal))
-        } else {
-            HStack(spacing: 0) { first.frame(maxWidth: .infinity); second.frame(maxWidth: .infinity) }
+        GeometryReader { g in
+            let beside = showSecond && (g.size.width > g.size.height || g.size.width >= 640)
+            let split = beside ? fold(g) : 0...0
+            ZStack(alignment: .topLeading) {
+                first
+                    .frame(width: beside ? split.lowerBound : g.size.width)
+                    .opacity(showSecond && !beside ? 0 : 1).allowsHitTesting(!showSecond || beside).accessibilityHidden(showSecond && !beside)
+                if showSecond { second.frame(width: g.size.width - split.upperBound).padding(.leading, split.upperBound) }
+            }
         }
+    }
+
+    /// Where the two sides meet: at an upright fold, or in the middle.
+    private func fold(_ g: GeometryProxy) -> ClosedRange<CGFloat> {
+        if #available(iOS 27.1, *), let f = g.reservedRegions(kind: .division, options: .includeInactive).map(\.frame).first(where: { $0.height > $0.width && $0.minX > 200 && $0.maxX < g.size.width - 200 }) {
+            return f.minX...f.maxX
+        }
+        return g.size.width / 2...g.size.width / 2
     }
 }
 
@@ -331,7 +343,7 @@ struct MiniPlayer: View {
                         Art(path: t.art, title: "").frame(width: 46, height: 46).clipShape(.rect(cornerRadius: 12))
                         VStack(alignment: .leading, spacing: 1) {
                             Text(t.title).font(.ui(15, .bold)).lineLimit(1)
-                            Text(music.problem ?? t.artist ?? "").font(.ui(13)).lineLimit(1)
+                            if let under = music.problem ?? t.artist { Text(under).font(.ui(13)).lineLimit(1) }
                         }
                         Spacer(minLength: 0)
                     }.contentShape(.rect)

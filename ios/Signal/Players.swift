@@ -38,7 +38,7 @@ struct NowPlayingView: View {
 
     private func header(_ t: Track) -> some View {
         HStack(spacing: 12) {
-            Button { dismiss() } label: { Image(systemName: "chevron.down").font(.system(size: 17, weight: .bold)).frame(width: 44, height: 44).background(.white.opacity(0.15), in: .circle) }.accessibilityLabel("Close")
+            Button { dismiss() } label: { Image(systemName: "chevron.down").font(.system(size: 17, weight: .bold)).frame(width: 44, height: 44).background(.white.opacity(0.15), in: .circle) }.accessibilityLabel("Close Now Playing")
             VStack(alignment: .leading, spacing: 1) {
                 Text(t.title).font(.ui(18, .bold)).lineLimit(1)
                 Text(music.problem ?? [t.artist, t.album].compactMap { $0 }.joined(separator: " · ")).font(.ui(14)).opacity(0.75).lineLimit(1)

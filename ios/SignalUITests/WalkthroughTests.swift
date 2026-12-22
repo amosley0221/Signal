@@ -54,11 +54,26 @@ final class WalkthroughTests: XCTestCase {
             shot("05-half-movie")
             fold(hinge, .pi)
         }
+        // Turned the other way, the movie is still there.
+        XCUIDevice.shared.orientation = .landscapeLeft
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertTrue(app.buttons["Mark watched"].waitForExistence(timeout: 5), "Turning the device lost the movie")
+        shot("05-turned-movie")
+        XCUIDevice.shared.orientation = .portrait
+        Thread.sleep(forTimeInterval: 2)
         app.buttons["Mark watched"].tap()
         XCTAssertTrue(app.buttons["Mark unwatched"].waitForExistence(timeout: 5))
         app.buttons["Mark unwatched"].tap()
 
         tab("Home"); shot("06-open-home")
+        // Opening something leaves the page where it was scrolled to.
+        app.swipeUp()
+        let top = app.staticTexts["What's on?"]
+        XCTAssertFalse(top.isHittable)
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Copper Light'")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["Shuffle"].waitForExistence(timeout: 5))
+        XCTAssertFalse(top.isHittable, "Opening an album scrolled Home back to the top")
+        shot("06-scrolled-home")
         tab("TV")
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'The Ballast'")).firstMatch.tap()
         shot("07-open-show")
@@ -79,7 +94,7 @@ final class WalkthroughTests: XCTestCase {
             XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 8), "Closing the phone stopped the song")
             shot("11-closed-now")
         }
-        app.buttons["Close"].firstMatch.tap()
+        app.buttons["Close Now Playing"].tap()
         tab("Settings")
         app.buttons["Light"].tap(); app.buttons["Violet"].tap()
         shot("12-settings-light")

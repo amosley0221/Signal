@@ -159,11 +159,12 @@ struct SongRow: View {
                 if let number { Text("\(number)").font(.ui(15)).monospacedDigit().foregroundStyle(Color.muted).frame(width: 28) } else { Art(path: track.art, title: "").frame(width: 48, height: 48).clipShape(.rect(cornerRadius: 10)) }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(track.title).font(.ui(16, .semibold)).foregroundStyle(on ? accent.line : Color.fg).lineLimit(1)
-                    Text([track.artist, number == nil ? track.album : nil].compactMap { $0 }.joined(separator: " · ")).font(.ui(13)).foregroundStyle(Color.muted).lineLimit(1)
+                    let under = [track.artist, number == nil ? track.album : nil].compactMap { $0 }.joined(separator: " · ")
+                    if !under.isEmpty { Text(under).font(.ui(13)).foregroundStyle(Color.muted).lineLimit(1) }
                 }
                 Spacer(minLength: 0)
                 if track.seconds > 0 { Text(clock(track.seconds)).font(.ui(13)).monospacedDigit().foregroundStyle(Color.muted) }
-            }.padding(.vertical, 6).contentShape(.rect)
+            }.padding(.vertical, 6).frame(minHeight: 44).contentShape(.rect)
         }.buttonStyle(.plain)
     }
 }
