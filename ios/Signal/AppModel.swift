@@ -254,20 +254,17 @@ final class PCFinder {
         c.waitsForConnectivity = false
         let session = URLSession(configuration: c)
         defer { session.invalidateAndCancel() }
+        let ask: @Sendable (String) async -> PC? = { host in
+            guard let url = URL(string: "http://\(host):8765/api/info"), let (data, _) = try? await session.data(from: url),
+                  let info = try? JSONDecoder().decode(AppModel.Info.self, from: data) else { return nil }
+            return PC(id: info.name, address: "\(host):8765")
+        }
+        var hosts = Self.neighbours().makeIterator()
         await withTaskGroup(of: PC?.self) { group in
-            var hosts = Self.neighbours().makeIterator()
-            func ask() {
-                guard found.isEmpty, !Task.isCancelled, let host = hosts.next() else { return }
-                group.addTask {
-                    guard let url = URL(string: "http://\(host):8765/api/info"), let (data, _) = try? await session.data(from: url),
-                          let info = try? JSONDecoder().decode(AppModel.Info.self, from: data) else { return nil }
-                    return PC(id: info.name, address: "\(host):8765")
-                }
-            }
-            for _ in 0..<48 { ask() }
+            for _ in 0..<48 { if let host = hosts.next() { group.addTask { await ask(host) } } }
             for await pc in group {
                 if let pc, !found.contains(where: { $0.id == pc.id || $0.address == pc.address }) { found.append(pc) }
-                ask()
+                if found.isEmpty, !Task.isCancelled, let host = hosts.next() { group.addTask { await ask(host) } }
             }
         }
     }
