@@ -193,10 +193,21 @@ struct HomePage: View {
     var body: some View {
         let going = app.continuing
         Page {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(greeting).foregroundStyle(Color.muted)
-                Text("What's on?").font(.ui(34, .bold, relativeTo: .largeTitle)).kerning(-1).accessibilityAddTraits(.isHeader)
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(greeting).foregroundStyle(Color.muted)
+                    Text("What's on?").font(.ui(34, .bold, relativeTo: .largeTitle)).kerning(-1).accessibilityAddTraits(.isHeader)
+                }
+                Spacer()
+                if width != .regular {
+                    Button { nav.section = .settings } label: { Image(systemName: "gearshape.fill").font(.system(size: 17, weight: .semibold)).frame(width: 46, height: 46).background(Color.card, in: .circle) }
+                        .buttonStyle(.plain).accessibilityLabel("Settings")
+                }
             }
+            Button { nav.query = ""; nav.section = .search } label: {
+                HStack(spacing: 12) { Image(systemName: "sparkle.magnifyingglass"); Text("Ask Signal: something short and funny").lineLimit(1); Spacer(minLength: 0) }
+                    .font(.ui(15, .medium)).foregroundStyle(Color.muted).padding(.horizontal, 18).frame(minHeight: 50).background(Color.card, in: .capsule).contentShape(.capsule)
+            }.buttonStyle(.plain)
             // Tiles of different sizes, side by side when there's room.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) { hero(going.first).frame(minWidth: 380); VStack(spacing: 12) { musicTile; newTile }.frame(width: 220) }.frame(height: 340)
@@ -206,6 +217,10 @@ struct HomePage: View {
                 Shelf(title: "Continue watching") {
                     ForEach(going.dropFirst().prefix(20)) { w in Card(title: w.title, detail: w.detail, art: w.art, ratio: 16 / 9, progress: w.progress) { nav.video = VideoRequest(id: w.id) }.frame(width: 230) }
                 }
+            }
+            let movies = app.saved.compactMap { app.entry($0) }, shows = app.saved.compactMap { app.show($0) }
+            if !movies.isEmpty || !shows.isEmpty {
+                Shelf(title: "Saved") { ForEach(app.saved, id: \.self) { id in if let m = app.entry(id) { MovieCard(movie: m).frame(width: 128) } else if let s = app.show(id) { ShowCard(show: s).frame(width: 128) } } }
             }
             if !app.catalog.movies.isEmpty { Shelf(title: "New movies") { ForEach(app.catalog.movies.newest { $0.addedAt ?? 0 }.prefix(20)) { m in MovieCard(movie: m).frame(width: 128) } } }
             if !app.catalog.shows.isEmpty { Shelf(title: "New episodes") { ForEach(app.catalog.shows.newest(\.addedAt).prefix(20)) { s in ShowCard(show: s).frame(width: 128) } } }
@@ -460,6 +475,7 @@ struct MoviePage: View {
                 HStack {
                     if m.started { Button("From the start") { nav.video = VideoRequest(id: m.id, fromStart: true) }.buttonStyle(Pill()) }
                     Button(m.watched == true ? "Mark unwatched" : "Mark watched") { app.saveProgress(m.id, positionMs: m.watched == true ? 0 : m.durationMs ?? 0, watched: m.watched != true) }.buttonStyle(Pill())
+                    SaveButton(id: m.id)
                 }
                 if e.all.count > 1 {
                     Text("Your copies").font(.ui(15, .semibold))
@@ -498,6 +514,7 @@ struct ShowPage: View {
                 let on = seasons.first { $0.name == picked } ?? seasons.first { $0.number == next?.season } ?? seasons.first
                 TitleHeader(title: s.title, poster: s.posterUrl, backdrop: s.backdropUrl, facts: [s.year.map(String.init), plural(seasons.count, "season")].compactMap { $0 }, certificate: s.certificate, rating: s.rating)
                 if let next { Button { nav.video = VideoRequest(id: next.id) } label: { Label("\(next.started ? "Resume" : "Play") S\(next.season) E\(next.episode)", systemImage: "play.fill") }.buttonStyle(Pill(.accent)) }
+                SaveButton(id: s.id)
                 About(synopsis: s.synopsis, cast: s.cast)
                 if let on {
                     Tabs(all: seasons.map(\.name), on: Binding { on.name } set: { picked = $0 })
@@ -555,15 +572,22 @@ struct SearchPage: View {
         return Page(title: "Search") {
             HStack(spacing: 12) {
                 Image(systemName: "magnifyingglass")
-                TextField("Songs, movies and shows", text: $nav.query).focused($typing).autocorrectionDisabled().submitLabel(.search)
+                TextField("Ask Signal, or search", text: $nav.query).focused($typing).autocorrectionDisabled().submitLabel(.search)
                 if !nav.query.isEmpty { Button { nav.query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Color.muted).frame(width: 36, height: 36) }.buttonStyle(.plain).accessibilityLabel("Clear") }
             }.padding(.horizontal, 18).frame(minHeight: 52).background(Color.card, in: .capsule)
-            if words.isEmpty { Text("Type a title, artist, actor or genre.").foregroundStyle(Color.muted) } else {
+            if words.isEmpty {
+                Text("Ask for what you're in the mood for, or type a title, artist, actor or genre.").foregroundStyle(Color.muted)
+                VStack(alignment: .leading, spacing: 10) { ForEach(Ask.examples, id: \.self) { e in Button(e) { typing = false; nav.query = e }.buttonStyle(Pill()) } }
+            } else {
+                let c = app.catalog
+                let ask = Ask.parse(nav.query, movies: c.movies, shows: c.shows, tracks: c.tracks, currentYear: Calendar.current.component(.year, from: .now))
+                if let ask { AskSection(ask: ask, results: Ask.run(ask, movies: c.movies, shows: c.shows, tracks: c.tracks)) }
                 let movies = app.catalog.movies.filter { hit([$0.title, $0.director] + ($0.cast ?? []) + ($0.genres ?? [])) }
                 let shows = app.catalog.shows.filter { hit([$0.title] + ($0.cast ?? []) + ($0.genres ?? [])) }
                 let albums = app.albums.filter { hit([$0.title, $0.artist]) }
                 let songs = Array(app.catalog.tracks.filter { hit([$0.title, $0.artist, $0.album]) }.prefix(60))
-                if movies.isEmpty && shows.isEmpty && albums.isEmpty && songs.isEmpty { Text("Nothing for “\(nav.query)”.").foregroundStyle(Color.muted) }
+                if ask == nil, movies.isEmpty && shows.isEmpty && albums.isEmpty && songs.isEmpty { Text("Nothing for “\(nav.query)”.").foregroundStyle(Color.muted) }
+                if ask != nil, !(movies.isEmpty && shows.isEmpty && albums.isEmpty && songs.isEmpty) { Text("With those words").font(.ui(24, .bold)).padding(.top, 10) }
                 if !movies.isEmpty { Shelf(title: "Movies") { ForEach(movies.prefix(40)) { MovieCard(movie: $0).frame(width: 128) } } }
                 if !shows.isEmpty { Shelf(title: "Shows") { ForEach(shows.prefix(40)) { ShowCard(show: $0).frame(width: 128) } } }
                 if !albums.isEmpty { Shelf(title: "Albums") { ForEach(albums.prefix(30)) { AlbumCard(album: $0).frame(width: 150) } } }
@@ -572,6 +596,28 @@ struct SearchPage: View {
         }
         .scrollDismissesKeyboard(.immediately)
         .onAppear { if nav.query.isEmpty { typing = true } }
+    }
+}
+
+/// What Ask Signal understood, and what fits.
+struct AskSection: View {
+    let ask: AskIntent
+    let results: AskResults
+    @Environment(MusicPlayer.self) private var music
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(results.isEmpty ? "Nothing fits that" : "Ask Signal").font(.ui(24, .bold)).accessibilityAddTraits(.isHeader)
+            Text(Ask.describe(ask)).font(.ui(14)).foregroundStyle(Color.muted)
+        }
+        if !results.movies.isEmpty { Shelf(title: "Movies") { ForEach(results.movies) { MovieCard(movie: $0).frame(width: 128) } } }
+        if !results.shows.isEmpty { Shelf(title: "Shows") { ForEach(results.shows) { ShowCard(show: $0).frame(width: 128) } } }
+        if !results.songs.isEmpty {
+            HStack {
+                Button { music.play(results.songs) } label: { Label("Play", systemImage: "play.fill") }.buttonStyle(Pill(.accent))
+                Button { music.play(results.songs, shuffled: true) } label: { Label("Shuffle", systemImage: "shuffle") }.buttonStyle(Pill())
+            }
+            SongList(tracks: results.songs)
+        }
     }
 }
 

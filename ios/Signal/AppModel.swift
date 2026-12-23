@@ -14,6 +14,10 @@ final class AppModel {
     var pcName: String { didSet { UserDefaults.standard.set(pcName, forKey: "pcName") } }
     var theme: String { didSet { UserDefaults.standard.set(theme, forKey: "theme") } }
     var accentKey: String { didSet { UserDefaults.standard.set(accentKey, forKey: "accent") } }
+    /// Movies and shows saved for later, newest first. Kept on this device, like on the Android app.
+    private(set) var saved: [String] { didSet { UserDefaults.standard.set(saved, forKey: "saved") } }
+    /// Discover's "Not tonight": when each title was put off.
+    var skipped: [String: Double] { didSet { UserDefaults.standard.set(skipped, forKey: "skipped") } }
     private(set) var token: String?
 
     private(set) var catalog = Catalog()
@@ -26,6 +30,8 @@ final class AppModel {
         pcName = d.string(forKey: "pcName") ?? "your PC"
         theme = d.string(forKey: "theme") ?? "system"
         accentKey = d.string(forKey: "accent") ?? "lime"
+        saved = d.stringArray(forKey: "saved") ?? []
+        skipped = d.dictionary(forKey: "skipped") as? [String: Double] ?? [:]
         token = Keychain.read()
         if token != nil, !host.isEmpty { phase = .loading }
     }
@@ -120,6 +126,20 @@ final class AppModel {
         Keychain.write(nil)
         setCatalog(Catalog())
         phase = .welcome
+    }
+
+    // MARK: Saved and Discover
+
+    /// A movie counts as saved whichever of its copies you saved.
+    private func ids(_ id: String) -> [String] { entry(id)?.all.map(\.id) ?? [id] }
+    func isSaved(_ id: String) -> Bool { ids(id).contains { saved.contains($0) } }
+    func toggleSaved(_ id: String) {
+        let mine = ids(id), was = isSaved(id)
+        saved = (was ? [] : [id]) + saved.filter { !mine.contains($0) }
+    }
+    func skip(_ id: String) {
+        let now = Date().timeIntervalSince1970
+        skipped = skipped.filter { now - $0.value < Pick.skipSeconds }.merging([id: now]) { $1 }
     }
 
     // MARK: Library

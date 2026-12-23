@@ -39,7 +39,7 @@ final class MusicPlayer {
         let center = NotificationCenter.default
         center.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: nil, queue: .main) { [weak self] n in
             let item = n.object as? AVPlayerItem
-            MainActor.assumeIsolated { if let self, item === self.player.currentItem { self.skip(1) } }
+            MainActor.assumeIsolated { if let self, item === self.player.currentItem { self.skip(1, following: true) } }
         }
         center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
             let ended = n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.ended.rawValue
@@ -61,11 +61,11 @@ final class MusicPlayer {
     func toggle() { player.timeControlStatus == .paused ? player.play() : player.pause() }
     func pause() { player.pause() }
 
-    func skip(_ d: Int) {
+    func skip(_ d: Int, following: Bool = false) {
         if d < 0, time > 4 { seek(0); return }
         guard queue.indices.contains(index + d) else { if d > 0 { player.pause() } else { seek(0) }; return }
         index += d
-        start()
+        start(following: following)
     }
 
     func seek(_ s: Double) {
@@ -81,10 +81,13 @@ final class MusicPlayer {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
 
-    private func start() {
+    private func start(following: Bool = false) {
         guard let t = current, let url = app.url("/api/stream/\(t.id)") else { return }
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, policy: .longFormAudio)
-        try? AVAudioSession.sharedInstance().setActive(true)
+        // Setting up sound can hold up the screen, so not again when one song simply follows another.
+        if !following {
+            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, policy: .longFormAudio)
+            try? AVAudioSession.sharedInstance().setActive(true)
+        }
         triedCopy = false; problem = nil; time = 0; duration = t.seconds; lyrics = nil
         if let copy { try? FileManager.default.removeItem(at: copy); self.copy = nil }
         load(url)
@@ -165,9 +168,12 @@ final class MusicPlayer {
     }
 
     private func loadArt(_ t: Track) async {
-        guard let path = t.art, let url = app.url(path), let (d, _) = try? await URLSession.shared.data(from: url), let image = UIImage(data: d), current?.id == t.id else { return }
+        guard let path = t.art, let url = app.url(path), let (d, _) = try? await URLSession.shared.data(from: url) else { return }
+        // Reading the picture takes a moment; do it away from the screen's work.
+        let (image, color) = await Task.detached { let i = UIImage(data: d); return (i, i?.mainColor) }.value
+        guard let image, current?.id == t.id else { return }
         artwork = (t.id, Self.artwork(image))
-        if let c = image.mainColor { withAnimation(.easeInOut(duration: 0.6)) { tint = c } }
+        if let c = color { withAnimation(.easeInOut(duration: 0.6)) { tint = c } }
         publish()
     }
 
@@ -179,7 +185,7 @@ final class MusicPlayer {
 
 extension UIImage {
     /// The strongest hue in the picture, darkened so white text reads on it.
-    var mainColor: Color? {
+    nonisolated var mainColor: Color? {
         let n = 24
         var px = [UInt8](repeating: 0, count: n * n * 4)
         guard let cg = cgImage, let c = CGContext(data: &px, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }

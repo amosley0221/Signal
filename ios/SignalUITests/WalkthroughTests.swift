@@ -22,7 +22,11 @@ final class WalkthroughTests: XCTestCase {
     /// The simulator takes a moment to switch screens.
     private func fold(_ hinge: XCUIHinge, _ angle: CGFloat) { hinge.angle = angle; Thread.sleep(forTimeInterval: 3) }
 
-    private func tab(_ name: String) { app.buttons[name].firstMatch.tap() }
+    /// In one column, Settings is the gear on Home.
+    private func tab(_ name: String) {
+        if name == "Settings", !app.buttons[name].firstMatch.exists { app.buttons["Home"].firstMatch.tap() }
+        app.buttons[name].firstMatch.tap()
+    }
 
     private func connect() throws {
         let agent = try XCTUnwrap(env["AGENT"], "Set TEST_RUNNER_AGENT to the address of a test agent")
@@ -30,6 +34,8 @@ final class WalkthroughTests: XCTestCase {
         if !app.staticTexts["What's on?"].waitForExistence(timeout: 5) {
             let address = app.textFields.firstMatch
             XCTAssertTrue(address.waitForExistence(timeout: 5))
+            // A real PC on this network can turn up above the box and push it down. Let the search finish, so the tap can't land on that PC.
+            Thread.sleep(forTimeInterval: 15)
             shot("01-pair")
             address.tap()
             address.typeText(agent + "\n")
@@ -69,6 +75,76 @@ final class WalkthroughTests: XCTestCase {
         close.tap()
         XCTAssertTrue(resume.waitForExistence(timeout: 5), "Closing the video lost the place")
         shot("23-closed")
+    }
+
+    /// Needs the test agent's movies to have genres and lengths: "Small Hours" is the only short comedy.
+    func testDiscoverAndAsk() throws {
+        try connect()
+        let hinge: XCUIHinge? = if #available(iOS 27.1, *) { XCUIDevice.shared.hinge } else { nil }
+        if let hinge { fold(hinge, 0) }
+        tab("Music")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Slow Harbor'")).firstMatch.tap()
+        app.buttons["Play"].firstMatch.tap()
+        app.buttons["Pause"].firstMatch.tap()
+        tab("Discover")
+        let skip = app.buttons["Not tonight"]
+        let titles = ["Low Orbit", "Attic Light", "Small Hours", "Paper Lanterns", "Night Ferry", "The Long Weekend", "The Ballast"]
+        // The cards above and below exist too, some without a place yet. (The app's own frame keeps the closed size after opening the phone; the window's doesn't.)
+        func shown(_ e: XCUIElement) -> Bool { let f = e.frame; return f.midX.isFinite && f.midY.isFinite && f.height > 0 && app.windows.firstMatch.frame.contains(CGPoint(x: f.midX, y: f.midY)) }
+        func title() -> String { app.staticTexts.matching(NSPredicate(format: "label IN %@", titles)).allElementsBoundByIndex.first(where: shown)?.label ?? "none" }
+        func press(_ label: String) {
+            for _ in 0..<6 {
+                if let b = app.buttons.matching(NSPredicate(format: "label == %@", label)).allElementsBoundByIndex.first(where: { shown($0) && $0.isHittable }) { b.tap(); return }
+                Thread.sleep(forTimeInterval: 1)
+            }
+            XCTFail("No “\(label)” on screen, or something covers it")
+        }
+        XCTAssertTrue(skip.firstMatch.waitForExistence(timeout: 8))
+        shot("30-discover")
+        /// The title once it has changed from `old` and stopped moving, or whatever is there after 8 seconds.
+        func next(after old: String) -> String {
+            for _ in 0..<8 where title() == old { Thread.sleep(forTimeInterval: 1) }
+            Thread.sleep(forTimeInterval: 1)
+            return title()
+        }
+        // Learn the order by swiping, then check that "Not tonight" goes to the very next card.
+        let first = title()
+        app.swipeUp()
+        let second = next(after: first)
+        app.swipeUp()
+        let third = next(after: second)
+        XCTAssertEqual(Set([first, second, third, "none"]).count, 4, "Swiping didn't move on: \(first), \(second), \(third)")
+        app.swipeDown()
+        XCTAssertEqual(next(after: third), second, "Swiping back didn't go back")
+        app.swipeDown()
+        XCTAssertEqual(next(after: second), first, "Swiping back didn't go back")
+        press("Not tonight")
+        XCTAssertEqual(next(after: first), second, "“Not tonight” didn't go to the next card")
+        app.swipeUp()
+        XCTAssertEqual(next(after: second), third, "Swiping after “Not tonight” went wrong")
+        app.swipeDown()
+        XCTAssertEqual(next(after: third), second, "Swiping back after “Not tonight” went wrong")
+        press("Save")
+        shot("31-discover-saved")
+        if let hinge { 
+            fold(hinge, .pi)
+            for _ in 0..<8 where title() != second { Thread.sleep(forTimeInterval: 1) }
+            XCTAssertEqual(title(), second, "Opening the phone lost the card")
+            shot("32-discover-open")
+        }
+        press("Details")
+        shot("33-discover-details")
+        tab("Home")
+        see("Saved")
+        shot("34-home")
+        app.buttons["Ask Signal: something short and funny"].tap()
+        XCTAssertTrue(app.buttons["Chill music"].waitForExistence(timeout: 5))
+        shot("35-ask-empty")
+        app.buttons["Something short and funny"].tap()
+        see("Comedy · short")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Small Hours'")).firstMatch.exists)
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'The Long Weekend'")).firstMatch.exists)
+        shot("36-ask")
     }
 
     func testWalkthrough() throws {

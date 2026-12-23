@@ -69,11 +69,14 @@ extension Font {
 // MARK: Where you are
 
 enum Section: String, CaseIterable, Identifiable {
-    case home = "Home", music = "Music", movies = "Movies", tv = "TV", search = "Search", settings = "Settings"
+    case home = "Home", discover = "Discover", music = "Music", movies = "Movies", tv = "TV", search = "Search", settings = "Settings"
     var id: Self { self }
+    /// One column has no room for all of them: there, Settings is the gear on Home.
+    static let narrow = allCases.filter { $0 != .settings }
     var icon: String {
         switch self {
         case .home: "house.fill"
+        case .discover: "sparkles"
         case .music: "music.note"
         case .movies: "film.fill"
         case .tv: "tv.fill"
@@ -96,6 +99,10 @@ final class Nav {
     var video: VideoRequest?
     var query = ""
     var musicTab = "Albums"
+    /// How often you've asked Discover for a new order.
+    var shuffles = 0
+    /// The Discover card you're on.
+    var card: String?
 }
 
 struct RootView: View {
@@ -166,6 +173,7 @@ struct MainLayout: View {
     @Environment(\.horizontalSizeClass) private var width
     @Environment(MusicPlayer.self) private var music
     @Environment(Nav.self) private var nav
+    @State private var bars: CGFloat = 0
 
     var body: some View {
         if width == .regular { wide } else {
@@ -180,20 +188,24 @@ struct MainLayout: View {
     private func narrow(side: HorizontalAlignment?, strip: CGFloat) -> some View {
         @Bindable var nav = nav
         return NavigationStack(path: $nav.path) {
-            page.background(Color.bg.ignoresSafeArea()).toolbarVisibility(.hidden, for: .navigationBar)
+            // A navigation stack doesn't pass on the space its bars take, so each page is told.
+            page.safeAreaPadding(.bottom, bars).background(Color.bg.ignoresSafeArea()).toolbarVisibility(.hidden, for: .navigationBar)
                 .navigationDestination(for: Route.self) { r in
-                    RoutePage(route: r).background(Color.bg.ignoresSafeArea()).toolbarBackground(.hidden, for: .navigationBar)
+                    RoutePage(route: r).safeAreaPadding(.bottom, bars).background(Color.bg.ignoresSafeArea()).toolbarBackground(.hidden, for: .navigationBar)
                 }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        .overlay(alignment: .bottom) {
             VStack(spacing: 8) {
                 if music.current != nil { MiniPlayer() }
                 if side == nil { Dock() }
             }.padding(.horizontal, 12).padding(.bottom, 4)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bars = $0 }
         }
         .overlay(alignment: side == .leading ? .bottomLeading : .bottomTrailing) {
             if let side { SideDock().frame(width: strip).offset(x: side == .leading ? -strip : strip).padding(.bottom, 10) }
         }
+        // The keyboard covers the bars instead of pushing them up over the page.
+        .ignoresSafeArea(.keyboard, edges: .bottom)
     }
 
     private var wide: some View {
@@ -224,6 +236,7 @@ struct MainLayout: View {
     @ViewBuilder private var page: some View {
         switch nav.section {
         case .home: HomePage()
+        case .discover: DiscoverPage()
         case .music: MusicPage()
         case .movies: MoviesPage()
         case .tv: ShowsPage()
@@ -280,7 +293,7 @@ struct Dock: View {
     @Environment(Nav.self) private var nav
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(Section.allCases) { s in SectionButton(section: s).frame(maxWidth: .infinity) }
+            ForEach(Section.narrow) { s in SectionButton(section: s).frame(maxWidth: .infinity) }
         }
         .padding(.vertical, 8).padding(.horizontal, 6)
         .background(.regularMaterial, in: .rect(cornerRadius: 28))
@@ -292,7 +305,7 @@ struct Dock: View {
 /// The tabs, stacked in the strip beside the Duo's outer screen.
 struct SideDock: View {
     var body: some View {
-        VStack(spacing: 10) { ForEach(Section.allCases) { SectionButton(section: $0) } }
+        VStack(spacing: 10) { ForEach(Section.narrow) { SectionButton(section: $0) } }
             .dynamicTypeSize(...DynamicTypeSize.large)
     }
 }
@@ -300,7 +313,7 @@ struct SideDock: View {
 struct Rail: View {
     var body: some View {
         VStack(spacing: 16) {
-            ForEach(Section.allCases.prefix(4)) { SectionButton(section: $0) }
+            ForEach(Section.allCases.dropLast(2)) { SectionButton(section: $0) }
             Spacer(minLength: 0)
             ForEach(Section.allCases.suffix(2)) { SectionButton(section: $0) }
         }
