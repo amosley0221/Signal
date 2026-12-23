@@ -85,9 +85,10 @@ URLs in the catalogue are relative to the agent base URL; the app appends the to
 
 ### Media
 - `GET /api/stream/:id` — raw file with HTTP Range support (`206 Partial Content`), correct `Content-Type`.
-- `GET /api/download/:id?quality=original|16-44` — full file with `Content-Disposition`; Range supported (resumable).
+- `GET /api/download/:id?quality=original|16-44|apple` — full file with `Content-Disposition`; Range supported (resumable).
   `16-44` transcodes lossless audio to 16-bit/44.1 kHz FLAC when `ffmpeg` is on the PATH, otherwise serves the original
-  and sets header `X-Signal-Quality: original`.
+  and sets header `X-Signal-Quality: original`. `apple` (agent 1.0.77+) turns Ogg and Opus, which iPhones can't play, into FLAC
+  (`X-Signal-Quality: 16-44`) and sends everything else as it is.
 - `GET /api/art/:id?kind=cover|poster|backdrop|thumb` — image (embedded cover art for tracks, folder.jpg/cover.jpg,
   poster.jpg/fanart.jpg next to videos, or Plex artwork). `404` when none.
 - `GET /api/subtitle/:videoId/:subId` — WebVTT or SRT sidecar.
@@ -95,6 +96,17 @@ URLs in the catalogue are relative to the agent base URL; the app appends the to
   `{"lang":"es","lines":[{"t":0,"text":"Baja la marea"}],"translation":[{"t":0,"text":"The tide goes out"}],"synced":true}`
   (`t` in seconds, float). Sources: `<file>.lrc` → embedded lyrics tag → none (`{"lines":[]}`).
   Translation from `<file>.en.lrc` if present.
+
+### Copies for offline watching (agent 1.0.77+)
+Apple devices only play MP4 with H.264 or HEVC, so the PC makes a finished file to download. Needs ffmpeg on the PC.
+- `GET /api/offline/:id` (movie, episode or music video) → `{"choices":[{"id":"original","label":"Original","bytes":24100000000,"exact":false},
+  {"id":"1080","label":"1080p","bytes":7600000000,"exact":false}]}`. `original` keeps the picture as it is (the file is repackaged, or sent
+  untouched when `exact`), with its text subtitles inside, and is missing when Apple devices can't play the picture. `409 {"error":"no_ffmpeg|unreadable","message":"…"}`.
+- `GET /api/offline/:id/file?q=<choice>` → the file, with Range support. **Answers only when the copy is ready**, which can take a long time,
+  so allow for a long wait; asking is what starts it. Copies are made one at a time. `409 {"error":"…","message":"…"}` when it can't be made.
+- `GET /api/offline/:id/status?q=<choice>` → `{"state":"none|queued|preparing|ready|failed","progress":0.42,"bytes":0,"error":null}`.
+- `POST /api/offline/:id/done?q=<choice>` → `{"ok":true}`: this device has the file or doesn't want it. The copy is deleted when no other
+  device wants it; otherwise after 48 hours, or after 10 minutes if it's unfinished and nobody is waiting.
 
 ### Converting video while it plays (agent 1.0.74+)
 Needs ffmpeg + ffprobe on the PC (the Windows agent installs them itself).
@@ -123,6 +135,8 @@ Needs ffmpeg + ffprobe on the PC (the Windows agent installs them itself).
 - `POST /api/upload?library=<id>&name=<file name>` raw body → `{"ok":true,"id":"<new track id>"}`.
 - `POST /api/progress` body `{"id":"m1","positionMs":123000,"watched":false}` → `{"ok":true}`
   (forwarded to Plex when configured). Other files of the same movie (same title, year and length) get the same place.
+  Optional `"at"` (ms since 1970, agent 1.0.77+): when it was watched, for progress sent later. Ignored if the agent has something newer
+  (`{"ok":true,"newer":true}`).
 - `GET /api/activity` → `[{"id":"j1","kind":"scan|tag|upload|plex","title":"…","detail":"…","state":"queued|running|done|failed","progress":0.62}]`.
 - `POST /api/rescan` → `{"ok":true}` starts a library rescan.
 

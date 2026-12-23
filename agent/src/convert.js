@@ -56,7 +56,7 @@ export function describeVideo(j) {
     && audio.every((a) => ['aac', 'mp3'].includes(a.codec));
   return {
     durationMs: Math.round(dur * 1000), width: v?.width || 0, height: v?.height || 0, hdr,
-    videoCodec: v?.codec_name || null, sar: /^\d+:\d+$/.test(v?.sample_aspect_ratio || '') && !['0:1', '1:1'].includes(v.sample_aspect_ratio) ? v.sample_aspect_ratio : null,
+    videoCodec: v?.codec_name || null, pixFmt: v?.pix_fmt || null, videoTag: v?.codec_tag_string || null, sar: /^\d+:\d+$/.test(v?.sample_aspect_ratio || '') && !['0:1', '1:1'].includes(v.sample_aspect_ratio) ? v.sample_aspect_ratio : null,
     /** Of the whole file, so a player can tell whether converting would save anything. */
     kbps: Math.round((Number(j.format?.bit_rate) || 0) / 1000),
     audio, subtitles,
@@ -102,7 +102,7 @@ const ENCODERS = [
   { name: 'h264_qsv', label: 'Intel Quick Sync', args: ['-preset', 'veryfast', '-forced_idr', '1'] },
   { name: 'h264_amf', label: 'AMD', args: ['-quality', 'speed', '-rc', 'vbr_peak', '-forced_idr', '1'] },
 ];
-const SOFTWARE = { name: 'libx264', label: 'processor', args: ['-preset', 'veryfast', '-sc_threshold', '0'] };
+export const SOFTWARE = { name: 'libx264', label: 'processor', args: ['-preset', 'veryfast', '-sc_threshold', '0'] };
 
 let encoderP = null;
 /** The first graphics-card encoder that really works on this PC, else the processor. Tested once. */
@@ -122,20 +122,25 @@ export function pickEncoder(log = () => {}) {
 }
 
 let zscaleP = null;
-const hasZscale = () => (zscaleP ||= run('ffmpeg', ['-hide_banner', '-filters'], { timeoutMs: 15000 }).then((s) => /\bzscale\b/.test(s) && /\btonemap\b/.test(s), () => false));
+export const hasZscale = () => (zscaleP ||= run('ffmpeg', ['-hide_banner', '-filters'], { timeoutMs: 15000 }).then((s) => /\bzscale\b/.test(s) && /\btonemap\b/.test(s), () => false));
 
-export function ffmpegArgs({ file, info, quality, audio, startSec, encoder, tonemap, hwDecode }) {
-  const q = QUALITIES[quality];
+/** Fits the picture into quality `q`, in a form every device shows correctly. */
+export function videoFilter(info, q, encoder, tonemap) {
   const vf = ['yadif=deint=interlaced'];
   if (info.sar) vf.push('scale=trunc(iw*sar/2)*2:ih', 'setsar=1');
   vf.push(`scale=w='min(${q.width},iw)':h='min(${q.height},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2`);
   // HDR shown on a normal screen looks grey and washed out unless its brightness is mapped.
   if (info.hdr && tonemap) vf.push('zscale=t=linear:npl=100', 'format=gbrpf32le', 'zscale=p=bt709', 'tonemap=tonemap=hable:desat=0', 'zscale=t=bt709:m=bt709:r=tv');
   vf.push(`format=${encoder.name === 'libx264' ? 'yuv420p' : 'nv12'}`);
+  return vf.join(',');
+}
+
+export function ffmpegArgs({ file, info, quality, audio, startSec, encoder, tonemap, hwDecode }) {
+  const q = QUALITIES[quality];
   return [
     '-v', 'error', '-nostdin', ...(hwDecode ? ['-hwaccel', 'auto'] : []), ...(startSec ? ['-ss', String(startSec)] : []), '-i', file,
     '-map', '0:V:0', '-map', `0:a:${audio}?`, '-sn', '-dn', '-map_metadata', '-1', '-map_chapters', '-1',
-    '-vf', vf.join(','), '-c:v', encoder.name, ...encoder.args,
+    '-vf', videoFilter(info, q, encoder, tonemap), '-c:v', encoder.name, ...encoder.args,
     '-b:v', `${q.kbps}k`, '-maxrate', `${Math.round(q.kbps * 1.25)}k`, '-bufsize', `${q.kbps * 2}k`,
     // No B-frames: every restart lines up exactly with the segments before it.
     '-bf', '0', '-g', '600', '-force_key_frames', `expr:gte(t,n_forced*${SEGMENT_SEC})`,

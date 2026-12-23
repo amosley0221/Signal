@@ -929,8 +929,11 @@ export class Catalog {
     if (!it) return { status: 404, body: { error: 'not_found' } };
     const positionMs = Math.max(0, Math.round(Number(body.positionMs) || 0));
     const watched = !!body.watched;
-    this.state.setProgress(body.id, positionMs, watched);
-    for (const id of this.#copiesOf(it)) this.state.setProgress(id, positionMs, watched);
+    // Watched without a connection and sent later: `at` says when. What was watched after that, here or elsewhere, wins.
+    const at = Math.min(Date.now(), Number(body.at) || Date.now());
+    if (body.at && (this.state.data.progress[body.id]?.updatedAt || 0) > at) return { status: 200, body: { ok: true, newer: true } };
+    this.state.setProgress(body.id, positionMs, watched, at);
+    for (const id of this.#copiesOf(it)) this.state.setProgress(id, positionMs, watched, at);
     this.markDirty();
     if (this.plex && it.plex?.ratingKey) {
       const job = this.activity.add('plex', `${it.item.title}`, watched ? 'Mark watched in Plex' : `Progress ${Math.round(positionMs / 1000)} s → Plex`);

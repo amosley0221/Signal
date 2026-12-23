@@ -146,8 +146,8 @@ export class State {
     if (this.data.overrides[id]) { delete this.data.overrides[id]; this.saveSoon(); }
   }
 
-  setProgress(id, positionMs, watched) {
-    this.data.progress[id] = { positionMs, watched: !!watched, updatedAt: Date.now() };
+  setProgress(id, positionMs, watched, at = Date.now()) {
+    this.data.progress[id] = { positionMs, watched: !!watched, updatedAt: at };
     this.saveSoon();
   }
 }

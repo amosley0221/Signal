@@ -17,6 +17,7 @@ import { PlexImages, IMAGE_WIDTHS, fetchTmdbImage } from './images.js';
 import { listFolders } from './desktop.js';
 import { webFile, WEB_HEADERS } from './webapp.js';
 import { Converter, QUALITIES, playlist, qualitiesFor } from './convert.js';
+import { offlineChoices } from './offline.js';
 
 const MAX_JSON = 1024 * 1024;
 
@@ -230,11 +231,13 @@ export function createServer(agent) {
     if (!it || it.type === 'show') return notFound(req, res);
     const name = path.basename(it.abs);
     const quality = q.get('quality') || 'original';
-    if (quality === '16-44' && it.type === 'track') {
+    // iPhones can't play Ogg at all, so "apple" makes those FLAC and leaves everything else alone.
+    const ogg = quality === 'apple' && /\.(ogg|opus)$/i.test(it.abs);
+    if ((quality === '16-44' || ogg) && it.type === 'track') {
       const m = it.entry.meta || {};
       const lossless = isLosslessCodec(m.codec) || /\.(wav|flac|aiff?)$/i.test(it.abs);
       const alreadySmall = m.codec === 'FLAC' && (m.bitDepth || 16) <= 16 && (m.sampleRate || 44100) <= 44100;
-      if (lossless && !alreadySmall && (await hasExecutable('ffmpeg'))) {
+      if ((ogg || (lossless && !alreadySmall)) && (await hasExecutable('ffmpeg'))) {
         const outName = `${path.basename(name, path.extname(name))}.flac`;
         res.writeHead(200, {
           'Content-Type': 'audio/flac',
@@ -252,7 +255,7 @@ export function createServer(agent) {
         return undefined;
       }
     }
-    return sendFile(req, res, it.abs, { headers: { 'Content-Disposition': contentDisposition(name), ...(quality === '16-44' ? { 'X-Signal-Quality': 'original' } : {}) } });
+    return sendFile(req, res, it.abs, { headers: { 'Content-Disposition': contentDisposition(name), ...(quality !== 'original' ? { 'X-Signal-Quality': 'original' } : {}) } });
   };
   route('GET', '/api/download/:id', downloadHandler);
   route('HEAD', '/api/download/:id', downloadHandler);
@@ -300,7 +303,7 @@ export function createServer(agent) {
     if (!it) return notFound(req, res);
     if (!(await Converter.available())) return sendJson(req, res, 200, { canConvert: false });
     try {
-      const { sar, subtitles, ...info } = await agent.converter.info(it.abs, versionOf(it));
+      const { sar, pixFmt, videoTag, subtitles, ...info } = await agent.converter.info(it.abs, versionOf(it));
       return sendJson(req, res, 200, {
         canConvert: info.durationMs > 0 && !!info.videoCodec, ...info, container: path.extname(it.abs).slice(1).toUpperCase(), qualities: qualitiesFor(info),
         subtitles: subtitles.map((s) => ({ ...s, url: `/api/subtitle/${encodeURIComponent(p.id)}/${s.id}` })),
@@ -340,6 +343,54 @@ export function createServer(agent) {
     if (!body) return notFound(req, res);
     res.writeHead(200, { ...CORS, 'Content-Type': 'video/mp4', 'Content-Length': body.length, 'Cache-Control': 'no-store' });
     return res.end(body);
+  });
+
+  // ---- finished copies for watching offline on Apple devices (src/offline.js) ----
+  route('GET', '/api/offline/:id', async (req, res, p) => {
+    const it = videoItem(p.id);
+    if (!it) return notFound(req, res);
+    if (!(await Converter.available())) return sendJson(req, res, 409, { error: 'no_ffmpeg', message: 'The PC is still setting up its video converter. Try again in a few minutes.' });
+    try {
+      const info = await agent.converter.info(it.abs, versionOf(it));
+      const choices = info.durationMs && info.videoCodec ? offlineChoices(info, it.abs, (await fsp.stat(it.abs)).size) : [];
+      if (choices.length) return sendJson(req, res, 200, { choices });
+    } catch (e) { agent.log(`[offline] can't read ${path.basename(it.abs)}: ${e.message}`); }
+    return sendJson(req, res, 409, { error: 'unreadable', message: "The PC can't read this video." });
+  });
+  const offlineRequest = (req, p, q, ask) => {
+    const it = videoItem(p.id);
+    return it && { file: it.abs, version: versionOf(it), quality: q.get('q') || 'original', owner: req.device.id, ask };
+  };
+  route('GET', '/api/offline/:id/status', async (req, res, p, q) => {
+    const r = offlineRequest(req, p, q, false);
+    if (!r) return notFound(req, res);
+    const j = await agent.offline.job(r).catch(() => null);
+    return sendJson(req, res, 200, j ? { state: j.state, progress: Math.round(j.progress * 1000) / 1000, bytes: j.size, error: j.error } : { state: 'none', progress: 0, bytes: 0, error: null });
+  });
+  route('GET', '/api/offline/:id/file', async (req, res, p, q) => {
+    const r = offlineRequest(req, p, q, true);
+    if (!r) return notFound(req, res);
+    if (!(await Converter.available())) return sendJson(req, res, 409, { error: 'no_ffmpeg', message: 'The PC is still setting up its video converter. Try again in a few minutes.' });
+    const gone = new AbortController();
+    const left = () => gone.abort();
+    res.once('close', left);
+    let j;
+    try {
+      j = await agent.offline.ready(await agent.offline.job(r), gone.signal);
+    } catch (e) {
+      if (gone.signal.aborted) return undefined;
+      return sendJson(req, res, 409, { error: e.code || 'failed', message: e.message });
+    }
+    res.off('close', left);
+    agent.catalog.streamStarted();
+    res.once('close', () => { j.usedAt = Date.now(); agent.catalog.streamEnded(); });
+    return sendFile(req, res, j.out, { contentType: 'video/mp4' });
+  });
+  route('POST', '/api/offline/:id/done', async (req, res, p, q) => {
+    const r = offlineRequest(req, p, q, false);
+    if (!r) return notFound(req, res);
+    await agent.offline.release(r);
+    return sendJson(req, res, 200, { ok: true });
   });
 
   route('GET', '/api/subtitle/:videoId/:subId', async (req, res, p, q) => {
