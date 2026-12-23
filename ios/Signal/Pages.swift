@@ -77,7 +77,7 @@ struct Page<Content: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                if let title { Text(title).font(.ui(34, .bold, relativeTo: .largeTitle)).kerning(-1).accessibilityAddTraits(.isHeader) }
+                if let title { Text(title).font(.ui(34, .bold, relativeTo: .largeTitle)).kerning(-1).accessibilityAddTraits(.isHeader); OfflineBar() }
                 content
             }
             .padding(.horizontal, 16).padding(.vertical, 14).frame(maxWidth: .infinity, alignment: .leading)
@@ -104,7 +104,10 @@ struct Card: View {
     var ratio: CGFloat = 2 / 3
     var progress = 0.0
     var watched = false
+    /// What it plays; faint when none of it is here and the PC can't be reached.
+    var plays: [String] = []
     let action: () -> Void
+    @Environment(AppModel.self) private var app
     @Environment(\.accent) private var accent
 
     var body: some View {
@@ -120,7 +123,7 @@ struct Card: View {
                 if !detail.isEmpty { Text(detail).font(.ui(13)).foregroundStyle(Color.muted).lineLimit(1) }
             }.contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).opacity(app.offline && app.missing(plays) ? 0.4 : 1)
         .accessibilityValue(watched ? "Watched" : "")
     }
 }
@@ -149,6 +152,7 @@ struct SongRow: View {
     let track: Track
     var number: Int?
     let play: () -> Void
+    @Environment(AppModel.self) private var app
     @Environment(MusicPlayer.self) private var music
     @Environment(\.accent) private var accent
 
@@ -163,9 +167,13 @@ struct SongRow: View {
                     if !under.isEmpty { Text(under).font(.ui(13)).foregroundStyle(Color.muted).lineLimit(1) }
                 }
                 Spacer(minLength: 0)
+                if app.downloads.items[track.id]?.state == .done { Image(systemName: "arrow.down.circle.fill").font(.system(size: 13)).foregroundStyle(Color.muted).accessibilityLabel("Downloaded") }
                 if track.seconds > 0 { Text(clock(track.seconds)).font(.ui(13)).monospacedDigit().foregroundStyle(Color.muted) }
             }.padding(.vertical, 6).frame(minHeight: 44).contentShape(.rect)
-        }.buttonStyle(.plain)
+        }.buttonStyle(.plain).opacity(app.missing([track.id]) ? 0.4 : 1).disabled(app.missing([track.id]))
+        .contextMenu {
+            if app.downloads.items[track.id] == nil { Button("Download", systemImage: "arrow.down") { app.downloads.add([Download(track)]) } } else { Button("Remove download", systemImage: "trash", role: .destructive) { app.downloads.remove([track.id]) } }
+        }
     }
 }
 
@@ -204,6 +212,7 @@ struct HomePage: View {
                         .buttonStyle(.plain).accessibilityLabel("Settings")
                 }
             }
+            OfflineBar()
             Button { nav.query = ""; nav.section = .search } label: {
                 HStack(spacing: 12) { Image(systemName: "sparkle.magnifyingglass"); Text("Ask Signal: something short and funny").lineLimit(1); Spacer(minLength: 0) }
                     .font(.ui(15, .medium)).foregroundStyle(Color.muted).padding(.horizontal, 18).frame(minHeight: 50).background(Color.card, in: .capsule).contentShape(.capsule)
@@ -215,7 +224,7 @@ struct HomePage: View {
             }
             if going.count > 1 {
                 Shelf(title: "Continue watching") {
-                    ForEach(going.dropFirst().prefix(20)) { w in Card(title: w.title, detail: w.detail, art: w.art, ratio: 16 / 9, progress: w.progress) { nav.video = VideoRequest(id: w.id) }.frame(width: 230) }
+                    ForEach(going.dropFirst().prefix(20)) { w in Card(title: w.title, detail: w.detail, art: w.art, ratio: 16 / 9, progress: w.progress, plays: [w.id]) { nav.video = VideoRequest(id: w.id) }.frame(width: 230) }
                 }
             }
             let movies = app.saved.compactMap { app.entry($0) }, shows = app.saved.compactMap { app.show($0) }
@@ -289,19 +298,21 @@ struct HomePage: View {
 struct MovieCard: View {
     let movie: Movie
     @Environment(Nav.self) private var nav
-    var body: some View { Card(title: movie.title, detail: movie.year.map(String.init) ?? "", art: movie.posterUrl, progress: movie.progress, watched: movie.watched == true) { nav.open(.movie(movie.id)) } }
+    var body: some View { Card(title: movie.title, detail: movie.year.map(String.init) ?? "", art: movie.posterUrl, progress: movie.progress, watched: movie.watched == true, plays: movie.all.map(\.id)) { nav.open(.movie(movie.id)) } }
 }
 
 struct ShowCard: View {
     let show: Show
+    @Environment(AppModel.self) private var app
     @Environment(Nav.self) private var nav
-    var body: some View { Card(title: show.title, detail: plural(show.seasons.count, "season"), art: show.posterUrl) { nav.open(.show(show.id)) } }
+    var body: some View { Card(title: show.title, detail: plural(show.seasons.count, "season"), art: show.posterUrl, plays: app.offline ? show.episodes.map(\.id) : []) { nav.open(.show(show.id)) } }
 }
 
 struct AlbumCard: View {
     let album: Album
+    @Environment(AppModel.self) private var app
     @Environment(Nav.self) private var nav
-    var body: some View { Card(title: album.title, detail: album.artist ?? "", art: album.art, ratio: 1) { nav.open(.album(album.id)) } }
+    var body: some View { Card(title: album.title, detail: album.artist ?? "", art: album.art, ratio: 1, plays: app.offline ? album.tracks.map(\.id) : []) { nav.open(.album(album.id)) } }
 }
 
 extension Nav {
@@ -317,9 +328,10 @@ struct MusicPage: View {
 
     var body: some View {
         @Bindable var nav = nav
+        let here = app.downloads.items.values.filter { $0.kind == .song && $0.state == .done }
         Page(title: "Music") {
             Button { music.play(app.catalog.tracks, shuffled: true) } label: { Label("Shuffle all", systemImage: "shuffle") }.buttonStyle(Pill(.accent))
-            Tabs(all: ["Recently added", "Albums", "Artists", "Songs"] + (app.catalog.videos.isEmpty ? [] : ["Videos"]), on: $nav.musicTab)
+            Tabs(all: ["Recently added", "Albums", "Artists", "Songs"] + (app.catalog.videos.isEmpty ? [] : ["Videos"]) + (here.isEmpty ? [] : ["Downloaded"]), on: $nav.musicTab)
             switch nav.musicTab {
             case "Artists":
                 LazyVStack(spacing: 4) {
@@ -334,10 +346,14 @@ struct MusicPage: View {
                     }
                 }
             case "Songs": SongList(tracks: app.catalog.tracks.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending })
+            case "Downloaded":
+                let ids = Set(here.map(\.id))
+                SongList(tracks: app.catalog.tracks.filter { ids.contains($0.id) }.sorted { ($0.albumKey, $0.disc ?? 1, $0.track ?? 999) < ($1.albumKey, $1.disc ?? 1, $1.track ?? 999) })
             case "Videos":
                 LazyVGrid(columns: grid(220), spacing: 18) {
                     ForEach(app.catalog.videos.sorted { byTitle($0.title, $1.title) }) { v in
-                        Card(title: v.title, detail: v.artist ?? "", art: v.hasArt == true ? "/api/art/\(v.id)?kind=thumb" : nil, ratio: 16 / 9) { nav.video = VideoRequest(id: v.id) }
+                        Card(title: v.title, detail: v.artist ?? "", art: v.hasArt == true ? "/api/art/\(v.id)?kind=thumb" : nil, ratio: 16 / 9, plays: [v.id]) { nav.video = VideoRequest(id: v.id) }
+                            .overlay(alignment: .topTrailing) { DownloadButton(items: [Download(v)], small: true).background(Color.card.opacity(0.9), in: .circle).padding(6) }
                     }
                 }
             default: LazyVGrid(columns: grid(150), spacing: 18) { ForEach(nav.musicTab == "Recently added" ? app.albums.newest(\.addedAt) : app.albums) { AlbumCard(album: $0) } }
@@ -359,12 +375,14 @@ struct SongList: View {
 
 struct PlayButtons: View {
     let tracks: [Track]
+    @Environment(AppModel.self) private var app
     @Environment(MusicPlayer.self) private var music
     var body: some View {
+        let gone = app.offline && app.missing(tracks.map(\.id))
         HStack {
             Button { music.play(tracks) } label: { Label("Play", systemImage: "play.fill") }.buttonStyle(Pill(.accent))
             Button { music.play(tracks, shuffled: true) } label: { Label("Shuffle", systemImage: "shuffle") }.buttonStyle(Pill())
-        }
+        }.disabled(gone).opacity(gone ? 0.4 : 1)
     }
 }
 
@@ -382,6 +400,7 @@ struct AlbumPage: View {
                     Text([a.year.map(String.init), plural(a.tracks.count, "song"), minutes(a.tracks.compactMap(\.durationMs).reduce(0, +))].compactMap { $0 }.joined(separator: " · ")).foregroundStyle(Color.muted)
                 }
                 PlayButtons(tracks: a.tracks)
+                DownloadButton(items: a.tracks.map(Download.init), what: a.tracks.count > 1 ? "album" : nil)
                 SongList(tracks: a.tracks, numbered: true)
             } else { Gone() }
         }
@@ -469,14 +488,17 @@ struct MoviePage: View {
     var body: some View {
         Page {
             if let e = app.entry(id) {
-                let m = e.all.first { $0.id == picked } ?? e
+                let m = e.all.first { $0.id == picked } ?? (app.offline ? e.all.first { app.downloads.has($0.id) } : nil) ?? e
                 TitleHeader(title: m.title, poster: m.posterUrl, backdrop: m.backdropUrl, facts: [m.year.map(String.init), m.durationMs.map(minutes), m.genres?.prefix(2).joined(separator: ", ")].compactMap { $0 }.filter { !$0.isEmpty }, certificate: m.certificate, rating: m.rating)
                 Button { nav.video = VideoRequest(id: m.id) } label: { Label(m.started ? "Resume · \(m.left)" : "Play", systemImage: "play.fill") }.buttonStyle(Pill(.accent))
-                HStack {
-                    if m.started { Button("From the start") { nav.video = VideoRequest(id: m.id, fromStart: true) }.buttonStyle(Pill()) }
-                    Button(m.watched == true ? "Mark unwatched" : "Mark watched") { app.saveProgress(m.id, positionMs: m.watched == true ? 0 : m.durationMs ?? 0, watched: m.watched != true) }.buttonStyle(Pill())
-                    SaveButton(id: m.id)
+                let again = Button("From the start") { nav.video = VideoRequest(id: m.id, fromStart: true) }.buttonStyle(Pill())
+                let mark = Button(m.watched == true ? "Mark unwatched" : "Mark watched") { app.saveProgress(m.id, positionMs: m.watched == true ? 0 : m.durationMs ?? 0, watched: m.watched != true) }.buttonStyle(Pill())
+                // Two rows where one would cut the words off (the Duo's outer screen).
+                ViewThatFits(in: .horizontal) {
+                    HStack { if m.started { again }; mark; SaveButton(id: m.id) }
+                    VStack(alignment: .leading) { HStack { if m.started { again }; SaveButton(id: m.id) }; mark }
                 }
+                DownloadButton(items: [Download(m)]).id(m.id)
                 if e.all.count > 1 {
                     Text("Your copies").font(.ui(15, .semibold))
                     ScrollView(.horizontal) {
@@ -519,7 +541,8 @@ struct ShowPage: View {
                 if let on {
                     Tabs(all: seasons.map(\.name), on: Binding { on.name } set: { picked = $0 })
                     Text("\(on.episodes.count { $0.watched == true }) of \(on.episodes.count) watched").font(.ui(13)).foregroundStyle(Color.muted)
-                    LazyVStack(spacing: 14) { ForEach(on.episodes.sorted { $0.episode < $1.episode }) { EpisodeRow(episode: $0) } }
+                    DownloadButton(items: on.episodes.sorted { $0.episode < $1.episode }.map { Download($0, of: s) }, what: on.name).id(on.name)
+                    LazyVStack(spacing: 14) { ForEach(on.episodes.sorted { $0.episode < $1.episode }) { e in HStack(alignment: .top, spacing: 0) { EpisodeRow(episode: e); DownloadButton(items: [Download(e, of: s)], small: true) } } }
                 }
             } else { Gone() }
         }
@@ -547,7 +570,7 @@ struct EpisodeRow: View {
                 Spacer(minLength: 0)
             }.contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).opacity(app.missing([episode.id]) ? 0.4 : 1)
         .contextMenu {
             Button(episode.watched == true ? "Mark unwatched" : "Mark watched") { app.saveProgress(episode.id, positionMs: episode.watched == true ? 0 : episode.durationMs ?? 0, watched: episode.watched != true) }
             Button("Play from the start") { nav.video = VideoRequest(id: episode.id, fromStart: true) }
@@ -625,6 +648,7 @@ struct AskSection: View {
 
 struct SettingsPage: View {
     @Environment(AppModel.self) private var app
+    @Environment(Nav.self) private var nav
     @State private var asking = false
 
     var body: some View {
@@ -642,6 +666,16 @@ struct SettingsPage: View {
                     }
                 }.frame(maxWidth: 420)
             }
+            box("Downloads") {
+                @Bindable var dl = app.downloads
+                Text(dl.items.isEmpty ? "Nothing on this \(device) yet" : "\(plural(dl.items.count, "item")) · \(size(dl.used))").foregroundStyle(Color.muted)
+                VStack(spacing: 4) {
+                    Toggle("Only on Wi-Fi", isOn: $dl.wifiOnly).frame(minHeight: 44)
+                    Toggle("Songs in CD quality, to save space", isOn: $dl.cdSongs).frame(minHeight: 44)
+                }.tint(Accent.of(app.accentKey).line).padding(.horizontal, 18).padding(.vertical, 6).background(Color.card, in: .rect(cornerRadius: 24)).frame(maxWidth: 420)
+                Text("For downloads you start from now on.").font(.ui(13)).foregroundStyle(Color.muted)
+                Button("See downloads") { nav.open(.downloads) }.buttonStyle(Pill())
+            }
             box(app.pcName) {
                 Text("\(plural(app.catalog.tracks.count, "song")) · \(plural(app.catalog.movies.count, "movie")) · \(plural(app.catalog.shows.count, "show"))").foregroundStyle(Color.muted)
                 TextField("Address", text: $app.host).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -654,7 +688,7 @@ struct SettingsPage: View {
                 }
             }
         }
-        .confirmationDialog("Disconnect from \(app.pcName)?", isPresented: $asking, titleVisibility: .visible) { Button("Disconnect", role: .destructive) { app.disconnect() } } message: { Text("You'll need a new code from the PC to connect again.") }
+        .confirmationDialog("Disconnect from \(app.pcName)?", isPresented: $asking, titleVisibility: .visible) { Button("Disconnect", role: .destructive) { app.disconnect() } } message: { Text("You'll need a new code from the PC to connect again. Your downloads stay on this \(device) and come back when you do.") }
     }
 
     private func box(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {

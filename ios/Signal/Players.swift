@@ -44,6 +44,7 @@ struct NowPlayingView: View {
                 Text(music.problem ?? [t.artist, t.album].compactMap { $0 }.joined(separator: " · ")).font(.ui(14)).opacity(0.75).lineLimit(1)
             }
             Spacer(minLength: 0)
+            DownloadButton(items: [Download(t)], small: true).id(t.id).environment(\.colorScheme, .dark)
         }.buttonStyle(.plain)
     }
 
@@ -166,7 +167,9 @@ final class VideoModel {
     var finished = false
 
     @ObservationIgnored private let app: AppModel
-    @ObservationIgnored private let id: String
+    @ObservationIgnored private var id: String
+    /// The downloaded file, if there is one.
+    @ObservationIgnored private var local: URL?
     @ObservationIgnored private var length = 0.0
     @ObservationIgnored private var cues: [Cue] = []
     @ObservationIgnored private var watchers: [Any] = []
@@ -178,17 +181,22 @@ final class VideoModel {
 
     func open(fromStart: Bool) async {
         var start = 0.0, container = ""
+        // Without the PC, another copy of the same movie that's on this device will do.
+        if app.offline, !app.downloads.has(id), let m = app.movie(id), let c = app.entry(id)?.all.first(where: { app.downloads.has($0.id) && m.sharesPlace(with: $0) }) { id = c.id }
+        local = app.downloads.file(id)
         if let m = app.movie(id) {
             title = m.title; length = (m.durationMs ?? 0) / 1000; start = m.started ? m.viewOffsetMs! / 1000 : 0; container = m.container ?? ""; subtitles = m.subtitles ?? []
         } else if let s = app.catalog.shows.first(where: { $0.episodes.contains { $0.id == id } }), let i = s.episodes.firstIndex(where: { $0.id == id }) {
             let e = s.episodes[i]
             title = "\(s.title) · S\(e.season) E\(e.episode)"; length = (e.durationMs ?? 0) / 1000; start = e.started ? e.viewOffsetMs! / 1000 : 0; container = e.container ?? ""; subtitles = e.subtitles ?? []
-            next = s.episodes.dropFirst(i + 1).first
+            next = s.episodes.dropFirst(i + 1).first { !app.missing([$0.id]) }
         } else if let v = app.catalog.videos.first(where: { $0.id == id }) {
             title = v.title; length = (v.durationMs ?? 0) / 1000; container = v.container ?? ""; tracksProgress = false
         }
+        else if let d = app.downloads.items[id] { title = d.title }
         if fromStart { start = 0 }
-        message = "Loading from \(app.pcName)…"
+        if app.missing([id]) { message = "This isn't downloaded, and \(app.pcName) can't be reached."; return }
+        message = local == nil ? "Loading from \(app.pcName)…" : "Loading…"
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
         player.allowsExternalPlayback = true
@@ -197,6 +205,7 @@ final class VideoModel {
             let item = n.object as? AVPlayerItem
             MainActor.assumeIsolated { if let self, item === self.player.currentItem { self.report(done: true); self.finished = true } }
         })
+        if local != nil { play(nil, from: start); return }
         info = (try? await app.get(PlayInfo.self, "/api/play/\(id)", timeout: 60)) ?? PlayInfo()
         guard !Task.isCancelled else { return }
         subtitles += info.subtitles ?? []
@@ -209,7 +218,7 @@ final class VideoModel {
     private func play(_ q: String?, from: Double) {
         quality = q
         let path = q.map { "/api/hls/\(id)/index.m3u8?q=\($0)&a=\(audio)&start=\(Int(from))" } ?? "/api/stream/\(id)"
-        guard let url = app.url(path) else { return }
+        guard let url = local ?? app.url(path) else { return }
         let item = AVPlayerItem(url: url)
         status = item.observe(\.status) { [weak self] i, _ in
             let s = i.status
@@ -224,6 +233,7 @@ final class VideoModel {
     }
 
     private func failed(from: Double) {
+        if local != nil { message = "This download doesn't play. Remove it and download it again."; return }
         if quality == nil, info.canConvert, let q = info.qualities?.first?.id { message = "Converting on \(app.pcName)…"; play(q, from: from) } else {
             message = info.canConvert ? "\(app.pcName) couldn't convert this video." : "This video can't play here, and \(app.pcName) can't convert it."
         }
@@ -238,7 +248,8 @@ final class VideoModel {
         subtitle = s; cues = []; cue = nil
         guard let s else { return }
         // Subtitles inside a big file take the PC a while to pull out the first time.
-        let data = try? await app.request(s.url, timeout: 600)
+        let kept = app.downloads.extra(s.url).flatMap { try? Data(contentsOf: $0) }
+        let data = if let kept { Data?.some(kept) } else { try? await app.request(s.url, timeout: 600) }
         guard subtitle == s else { return }
         cues = Cue.parse(data.map { String(decoding: $0, as: UTF8.self) } ?? "")
         if cues.isEmpty { subtitle = nil; cue = "Couldn't load those subtitles"; try? await Task.sleep(for: .seconds(3)); cue = nil }

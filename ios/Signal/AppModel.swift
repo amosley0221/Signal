@@ -19,6 +19,9 @@ final class AppModel {
     /// Discover's "Not tonight": when each title was put off.
     var skipped: [String: Double] { didSet { UserDefaults.standard.set(skipped, forKey: "skipped") } }
     private(set) var token: String?
+    /// The PC can't be reached; the library is the one from last time.
+    private(set) var offline = false
+    let downloads = Downloads()
 
     private(set) var catalog = Catalog()
     private(set) var albums: [Album] = []
@@ -34,11 +37,13 @@ final class AppModel {
         skipped = d.dictionary(forKey: "skipped") as? [String: Double] ?? [:]
         token = Keychain.read()
         if token != nil, !host.isEmpty { phase = .loading }
+        pending = d.data(forKey: "pending").flatMap { try? JSONDecoder().decode([String: Place].self, from: $0) } ?? [:]
+        downloads.app = self
     }
 
     // MARK: Talking to the agent
 
-    struct Failure: Error { let status: Int }
+    struct Failure: Error { let status: Int; var message: String? }
 
     /// Accepts "192.168.1.20", "192.168.1.20:8765" or a pasted "http://…/app".
     static func address(_ typed: String) -> String {
@@ -71,7 +76,7 @@ final class AppModel {
         let (data, response) = try await URLSession.shared.data(for: r)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         if status == 401, token != nil { disconnect() }
-        guard (200..<300).contains(status) else { throw Failure(status: status) }
+        guard (200..<300).contains(status) else { throw Failure(status: status, message: (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["message"] as? String) }
         return data
     }
 
@@ -125,6 +130,9 @@ final class AppModel {
         token = nil
         Keychain.write(nil)
         setCatalog(Catalog())
+        try? FileManager.default.removeItem(at: Self.lastCatalog)
+        pending = [:]
+        offline = false
         phase = .welcome
     }
 
@@ -145,16 +153,36 @@ final class AppModel {
     // MARK: Library
 
     func load() async {
-        if catalog.tracks.isEmpty && catalog.movies.isEmpty && catalog.shows.isEmpty { phase = .loading }
+        if catalog.tracks.isEmpty && catalog.movies.isEmpty && catalog.shows.isEmpty {
+            phase = .loading
+            // The library from last time, so the app opens at once, also without the PC.
+            let last = await Task.detached { (try? Data(contentsOf: Self.lastCatalog)).flatMap { try? JSONDecoder().decode(Catalog.self, from: $0) } }.value
+            if let last, token != nil { setCatalog(last); phase = .ready }
+        }
         do {
+            // A quick question first: a PC that's off shouldn't take a minute to find out about.
+            try await request("/api/info", timeout: 8)
+            for (id, p) in pending { try await send(id, p) }
             let data = try await request("/api/catalog", timeout: 60)
-            let c = try await Task.detached { try JSONDecoder().decode(Catalog.self, from: data) }.value
+            let c = try await Task.detached {
+                let c = try JSONDecoder().decode(Catalog.self, from: data)
+                try? FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
+                try? data.write(to: Self.lastCatalog, options: .atomic)
+                return c
+            }.value
+            guard token != nil else { return }
             setCatalog(c)
             phase = .ready
+            downloads.resume(back: offline)
+            offline = false
         } catch {
-            if token != nil, phase != .ready { phase = .unreachable }
+            guard token != nil else { return }
+            if phase != .ready { phase = .unreachable }
+            offline = true
         }
     }
+
+    nonisolated private static let lastCatalog = URL.applicationSupportDirectory.appending(path: "catalog.json")
 
     private func setCatalog(_ c: Catalog) {
         catalog = c
@@ -166,6 +194,7 @@ final class AppModel {
         artists = Dictionary(grouping: c.tracks.filter { $0.artist != nil }, by: { $0.artist!.lowercased() })
             .map { Artist(id: $0, name: $1[0].artist!, tracks: $1) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        for (id, p) in pending { apply(id, p) }
     }
 
     /// This exact file, also when it's folded under another copy.
@@ -196,28 +225,47 @@ final class AppModel {
         return (movies + shows).filter { $0.at > oldest }.sorted { $0.at > $1.at }
     }
 
-    /// Updates the screen at once and tells the PC, which shares it with your other devices.
+    /// Where you were in something, and when.
+    struct Place: Codable { let positionMs: Double; let watched: Bool; let at: Double }
+    /// What the PC hasn't heard yet, because it couldn't be reached.
+    @ObservationIgnored private var pending: [String: Place] = [:] { didSet { UserDefaults.standard.set(try? JSONEncoder().encode(pending), forKey: "pending") } }
+
+    /// Updates the screen at once and tells the PC, which shares it with your other devices. Offline, it's told later.
     func saveProgress(_ id: String, positionMs: Double, watched: Bool) {
+        let p = Place(positionMs: positionMs, watched: watched, at: Date().timeIntervalSince1970 * 1000)
+        pending[id] = p
+        apply(id, p)
+        if !offline { Task { try? await send(id, p) } }
+    }
+
+    private func send(_ id: String, _ p: Place) async throws {
+        do { try await request("/api/progress", body: ["id": id, "positionMs": Int(p.positionMs), "watched": p.watched, "at": Int(p.at)]) } catch is Failure { /* not on the PC any more */ }
+        if pending[id]?.at == p.at { pending[id] = nil }
+    }
+
+    private func apply(_ id: String, _ p: Place) {
         if let m = movie(id) {
             catalog.movies = Movie.folded(catalog.movies.flatMap { e -> [Movie] in
                 var files = e.all
                 files[0].copies = nil
                 guard files.contains(where: { $0.id == id }) else { return files }
-                for i in files.indices where files[i].id == id || m.sharesPlace(with: files[i]) { files[i].mark(positionMs: positionMs, watched: watched) }
+                for i in files.indices where files[i].id == id || m.sharesPlace(with: files[i]) { files[i].mark(positionMs: p.positionMs, watched: p.watched, at: p.at) }
                 return files
             })
         } else {
             search: for s in catalog.shows.indices {
                 for n in catalog.shows[s].seasons.indices {
                     if let e = catalog.shows[s].seasons[n].episodes.firstIndex(where: { $0.id == id }) {
-                        catalog.shows[s].seasons[n].episodes[e].mark(positionMs: positionMs, watched: watched)
+                        catalog.shows[s].seasons[n].episodes[e].mark(positionMs: p.positionMs, watched: p.watched, at: p.at)
                         break search
                     }
                 }
             }
         }
-        Task { try? await request("/api/progress", body: ["id": id, "positionMs": Int(positionMs), "watched": watched]) }
     }
+
+    /// Nothing to play without the PC.
+    func missing(_ ids: [String]) -> Bool { offline && !ids.contains { downloads.has($0) } }
 }
 
 /// The pairing token, kept in the device's keychain.

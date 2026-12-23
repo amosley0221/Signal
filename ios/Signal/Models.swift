@@ -175,10 +175,10 @@ extension Watchable {
     var progress: Double { started && (durationMs ?? 0) > 0 ? min(1, (viewOffsetMs ?? 0) / durationMs!) : 0 }
     var left: String { minutes((durationMs ?? 0) - (viewOffsetMs ?? 0)) + " left" }
 
-    mutating func mark(positionMs: Double, watched done: Bool) {
+    mutating func mark(positionMs: Double, watched done: Bool, at: Double) {
         viewOffsetMs = done ? 0 : positionMs
         watched = done
-        lastViewedAt = Date().timeIntervalSince1970 * 1000
+        lastViewedAt = at
     }
 }
 

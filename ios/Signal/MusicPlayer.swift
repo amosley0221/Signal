@@ -50,9 +50,11 @@ final class MusicPlayer {
     }
 
     func play(_ tracks: [Track], at i: Int = 0, shuffled: Bool = false) {
-        guard !tracks.isEmpty else { return }
-        queue = shuffled ? tracks.shuffled() : tracks
-        index = shuffled ? 0 : i
+        // Without the PC, only what's on this device.
+        let here = app.offline ? tracks.filter { app.downloads.has($0.id) } : tracks
+        guard !here.isEmpty, tracks.indices.contains(i) else { return }
+        queue = shuffled ? here.shuffled() : here
+        index = shuffled ? 0 : here.firstIndex(of: tracks[i]) ?? 0
         start()
     }
 
@@ -82,7 +84,7 @@ final class MusicPlayer {
     }
 
     private func start(following: Bool = false) {
-        guard let t = current, let url = app.url("/api/stream/\(t.id)") else { return }
+        guard let t = current, let url = app.downloads.file(t.id) ?? app.url("/api/stream/\(t.id)") else { return }
         // Setting up sound can hold up the screen, so not again when one song simply follows another.
         if !following {
             try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, policy: .longFormAudio)
@@ -93,7 +95,9 @@ final class MusicPlayer {
         load(url)
         publish()
         Task {
-            let l = try? await app.get(Lyrics.self, "/api/lyrics/\(t.id)")
+            let path = "/api/lyrics/\(t.id)"
+            let kept = app.downloads.extra(path).flatMap { try? JSONDecoder().decode(Lyrics.self, from: Data(contentsOf: $0)) }
+            let l = if let kept { Lyrics?.some(kept) } else { try? await app.get(Lyrics.self, path) }
             if current?.id == t.id, l?.lines.isEmpty == false { lyrics = l }
         }
         Task { await loadArt(t) }
@@ -112,7 +116,7 @@ final class MusicPlayer {
     /// A format Apple can't play (Ogg, APE…): the PC makes a FLAC copy instead.
     private func useCopy() async {
         guard let t = current else { return }
-        guard !triedCopy, let url = app.url("/api/download/\(t.id)?quality=16-44") else { problem = "Couldn't play \(t.title)"; return }
+        guard !triedCopy, let url = app.url("/api/download/\(t.id)?quality=apple") else { problem = "Couldn't play \(t.title)"; return }
         triedCopy = true
         do {
             let (file, r) = try await URLSession.shared.download(from: url)
@@ -168,7 +172,7 @@ final class MusicPlayer {
     }
 
     private func loadArt(_ t: Track) async {
-        guard let path = t.art, let url = app.url(path), let (d, _) = try? await URLSession.shared.data(from: url) else { return }
+        guard let path = t.art, let url = app.downloads.extra(path) ?? app.url(path), let (d, _) = try? await URLSession.shared.data(from: url) else { return }
         // Reading the picture takes a moment; do it away from the screen's work.
         let (image, color) = await Task.detached { let i = UIImage(data: d); return (i, i?.mainColor) }.value
         guard let image, current?.id == t.id else { return }
