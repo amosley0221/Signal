@@ -4,7 +4,7 @@ The Signal Agent runs on the PC (e.g. STUDIO-PC) and serves the media folders to
 Signal Player Android app. Plain HTTP on the LAN (or over Tailscale). Default port **8765**.
 
 ## Discovery
-- mDNS / DNS-SD service type `_signal._tcp`, port = agent port.
+- mDNS / DNS-SD service type `_signal._tcp`, port = agent port, announced on each home network with that network's address.
   TXT records: `name=<pc name>`, `version=<agent version>`, `id=<stable agent id>`, `plex=1|0`.
 - The app also accepts a manually typed `host[:port]`.
 
@@ -122,7 +122,7 @@ Needs ffmpeg + ffprobe on the PC (the Windows agent installs them itself).
   `[{"name":"Glass Orchard","why":"Mood · dream pop, slow","kind":"mood"}]`.
 - `POST /api/upload?library=<id>&name=<file name>` raw body → `{"ok":true,"id":"<new track id>"}`.
 - `POST /api/progress` body `{"id":"m1","positionMs":123000,"watched":false}` → `{"ok":true}`
-  (forwarded to Plex when configured).
+  (forwarded to Plex when configured). Other files of the same movie (same title, year and length) get the same place.
 - `GET /api/activity` → `[{"id":"j1","kind":"scan|tag|upload|plex","title":"…","detail":"…","state":"queued|running|done|failed","progress":0.62}]`.
 - `POST /api/rescan` → `{"ok":true}` starts a library rescan.
 

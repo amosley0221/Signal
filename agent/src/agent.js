@@ -14,6 +14,7 @@ import { createServer } from './server.js';
 import { AGENT_DIR, isPackaged, isTailscaleAddress, configOverride } from './config.js';
 import { StartupEntry, launchCommand } from './desktop.js';
 import { lanAddresses, readJsonSync } from './util.js';
+import { Announcer } from './announce.js';
 import { logFileFor } from './logfile.js';
 import { Updater, cleanupOldExe, takeLastUpdateError } from './updater.js';
 
@@ -49,7 +50,7 @@ export class Agent {
     this.converter = new Converter({ log: this.log, onRun: () => this.catalog.streamStarted(), onStop: () => this.catalog.streamEnded() });
     this.server = null;
     this.port = null;
-    this.bonjour = null;
+    this.announcer = null;
     const cfgArg = configOverride();
     this.updater = this.opts.updater || new Updater({
       current: VERSION,
@@ -261,27 +262,20 @@ export class Agent {
   }
 
   async #advertise() {
-    try {
-      const { Bonjour } = await import('bonjour-service');
-      this.bonjour = new Bonjour(undefined, (err) => this.log(`[mdns] ${err?.message || err}`));
-      this.bonjour.publish({
-        name: this.config.name,
-        type: 'signal',
-        protocol: 'tcp',
-        port: this.port,
-        txt: { name: this.config.name, version: VERSION, id: this.state.agentId, plex: this.plex ? '1' : '0' },
-      }).on('error', (e) => this.log(`[mdns] ${e.message || e}`));
-      this.log('[mdns] advertising _signal._tcp');
-    } catch (e) {
-      this.log(`[mdns] disabled: ${e.message}`);
-    }
+    const a = new Announcer({
+      name: this.config.name,
+      port: this.port,
+      txt: { name: this.config.name, version: VERSION, id: this.state.agentId, plex: this.plex ? '1' : '0' },
+      log: (m) => this.log(m),
+    });
+    this.announcer = a;
+    try { await a.start(); } catch (e) { this.log(`[mdns] disabled: ${e.message}`); }
   }
 
   async #unadvertise() {
-    if (!this.bonjour) return;
-    await new Promise((r) => { try { this.bonjour.unpublishAll(() => r()); } catch { r(); } setTimeout(r, 1000).unref?.(); });
-    try { this.bonjour.destroy(); } catch { /* ignore */ }
-    this.bonjour = null;
+    const a = this.announcer;
+    this.announcer = null;
+    await a?.stop();
   }
 
   async stop() {

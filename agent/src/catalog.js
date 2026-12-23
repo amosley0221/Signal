@@ -12,6 +12,7 @@ import {
 } from './media.js';
 import { parseMovieName, parseEpisodeName } from './filenames.js';
 import { loadLyrics, lrcPaths } from './lyrics.js';
+import { normTitle } from './tmdb.js';
 import { writeTags, TAG_FIELDS } from './tags.js';
 
 const CACHE_VERSION = 1;
@@ -911,6 +912,17 @@ export class Catalog {
     return { status: 200, body: { ok: true, id } };
   }
 
+  /** Other files of the same movie and length (a 4K and a 1080p copy): they share one place. Longer cuts don't. */
+  #copiesOf(it) {
+    if (it.type !== 'movie') return [];
+    const { id, title, year, durationMs } = it.item;
+    const name = normTitle(title);
+    if (!name || !durationMs) return [];
+    return this.getCatalog().movies
+      .filter((m) => m.id !== id && m.year === year && Math.abs((m.durationMs || 0) - durationMs) <= durationMs * 0.02 && normTitle(m.title) === name)
+      .map((m) => m.id);
+  }
+
   /** POST /api/progress */
   async progress(body) {
     const it = this.get(body.id);
@@ -918,6 +930,7 @@ export class Catalog {
     const positionMs = Math.max(0, Math.round(Number(body.positionMs) || 0));
     const watched = !!body.watched;
     this.state.setProgress(body.id, positionMs, watched);
+    for (const id of this.#copiesOf(it)) this.state.setProgress(id, positionMs, watched);
     this.markDirty();
     if (this.plex && it.plex?.ratingKey) {
       const job = this.activity.add('plex', `${it.item.title}`, watched ? 'Mark watched in Plex' : `Progress ${Math.round(positionMs / 1000)} s → Plex`);

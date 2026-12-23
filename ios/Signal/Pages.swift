@@ -450,14 +450,22 @@ struct MoviePage: View {
     let id: String
     @Environment(AppModel.self) private var app
     @Environment(Nav.self) private var nav
+    @State private var picked: String?
     var body: some View {
         Page {
-            if let m = app.movie(id) {
+            if let e = app.entry(id) {
+                let m = e.all.first { $0.id == picked } ?? e
                 TitleHeader(title: m.title, poster: m.posterUrl, backdrop: m.backdropUrl, facts: [m.year.map(String.init), m.durationMs.map(minutes), m.genres?.prefix(2).joined(separator: ", ")].compactMap { $0 }.filter { !$0.isEmpty }, certificate: m.certificate, rating: m.rating)
-                Button { nav.video = VideoRequest(id: id) } label: { Label(m.started ? "Resume · \(m.left)" : "Play", systemImage: "play.fill") }.buttonStyle(Pill(.accent))
+                Button { nav.video = VideoRequest(id: m.id) } label: { Label(m.started ? "Resume · \(m.left)" : "Play", systemImage: "play.fill") }.buttonStyle(Pill(.accent))
                 HStack {
-                    if m.started { Button("From the start") { nav.video = VideoRequest(id: id, fromStart: true) }.buttonStyle(Pill()) }
-                    Button(m.watched == true ? "Mark unwatched" : "Mark watched") { app.saveProgress(id, positionMs: m.watched == true ? 0 : m.durationMs ?? 0, watched: m.watched != true) }.buttonStyle(Pill())
+                    if m.started { Button("From the start") { nav.video = VideoRequest(id: m.id, fromStart: true) }.buttonStyle(Pill()) }
+                    Button(m.watched == true ? "Mark unwatched" : "Mark watched") { app.saveProgress(m.id, positionMs: m.watched == true ? 0 : m.durationMs ?? 0, watched: m.watched != true) }.buttonStyle(Pill())
+                }
+                if e.all.count > 1 {
+                    Text("Your copies").font(.ui(15, .semibold))
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 8) { ForEach(e.all.sorted { $0.id < $1.id }) { c in Button(c.copyName) { picked = c.id }.buttonStyle(Pill(c.id == m.id ? .on : .plain)).accessibilityAddTraits(c.id == m.id ? .isSelected : []) } }
+                    }.scrollIndicators(.hidden).scrollClipDisabled()
                 }
                 About(synopsis: m.synopsis, director: m.director, cast: m.cast)
             } else { Gone() }

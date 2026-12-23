@@ -138,6 +138,7 @@ final class AppModel {
 
     private func setCatalog(_ c: Catalog) {
         catalog = c
+        catalog.movies = Movie.folded(c.movies)
         albums = Dictionary(grouping: c.tracks.filter { $0.album != nil }, by: \.albumKey).map { key, ts in
             let s = ts.sorted { ($0.disc ?? 1, $0.track ?? 999, $0.title) < ($1.disc ?? 1, $1.track ?? 999, $1.title) }
             return Album(id: key, title: s[0].album!, artist: s[0].albumArtist ?? s[0].artist, year: s.compactMap(\.year).max(), tracks: s)
@@ -147,7 +148,10 @@ final class AppModel {
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
-    func movie(_ id: String) -> Movie? { catalog.movies.first { $0.id == id } }
+    /// This exact file, also when it's folded under another copy.
+    func movie(_ id: String) -> Movie? { entry(id)?.all.first { $0.id == id } }
+    /// The movie this file belongs to, with all its copies.
+    func entry(_ id: String) -> Movie? { catalog.movies.first { $0.all.contains { $0.id == id } } }
     func show(_ id: String) -> Show? { catalog.shows.first { $0.id == id } }
 
     struct WatchCard: Identifiable {
@@ -174,8 +178,14 @@ final class AppModel {
 
     /// Updates the screen at once and tells the PC, which shares it with your other devices.
     func saveProgress(_ id: String, positionMs: Double, watched: Bool) {
-        if let i = catalog.movies.firstIndex(where: { $0.id == id }) {
-            catalog.movies[i].mark(positionMs: positionMs, watched: watched)
+        if let m = movie(id) {
+            catalog.movies = Movie.folded(catalog.movies.flatMap { e -> [Movie] in
+                var files = e.all
+                files[0].copies = nil
+                guard files.contains(where: { $0.id == id }) else { return files }
+                for i in files.indices where files[i].id == id || m.sharesPlace(with: files[i]) { files[i].mark(positionMs: positionMs, watched: watched) }
+                return files
+            })
         } else {
             search: for s in catalog.shows.indices {
                 for n in catalog.shows[s].seasons.indices {
@@ -216,6 +226,7 @@ final class PCFinder {
     struct PC: Identifiable, Hashable { let id: String; let address: String }
     private(set) var found: [PC] = []
     private var browser: NWBrowser?
+    private var sweeping: Task<Void, Never>?
 
     func start() {
         guard browser == nil else { return }
@@ -225,9 +236,59 @@ final class PCFinder {
         }
         b.start(queue: .main)
         browser = b
+        // Windows Firewall and some routers block announcements, so also ask each address on the Wi-Fi.
+        // Again and again: the first tries fail until you allow finding devices on the network.
+        sweeping = Task {
+            while !Task.isCancelled, found.isEmpty {
+                try? await Task.sleep(for: .seconds(2))
+                await sweep()
+            }
+        }
     }
 
-    func stop() { browser?.cancel(); browser = nil }
+    func stop() { browser?.cancel(); browser = nil; sweeping?.cancel(); sweeping = nil }
+
+    private func sweep() async {
+        let c = URLSessionConfiguration.ephemeral
+        c.timeoutIntervalForRequest = 1.5
+        c.waitsForConnectivity = false
+        let session = URLSession(configuration: c)
+        defer { session.invalidateAndCancel() }
+        await withTaskGroup(of: PC?.self) { group in
+            var hosts = Self.neighbours().makeIterator()
+            func ask() {
+                guard found.isEmpty, !Task.isCancelled, let host = hosts.next() else { return }
+                group.addTask {
+                    guard let url = URL(string: "http://\(host):8765/api/info"), let (data, _) = try? await session.data(from: url),
+                          let info = try? JSONDecoder().decode(AppModel.Info.self, from: data) else { return nil }
+                    return PC(id: info.name, address: "\(host):8765")
+                }
+            }
+            for _ in 0..<48 { ask() }
+            for await pc in group {
+                if let pc, !found.contains(where: { $0.id == pc.id || $0.address == pc.address }) { found.append(pc) }
+                ask()
+            }
+        }
+    }
+
+    /// The other addresses on this Wi-Fi, nearest first: at most the 1,022 of a mesh router's usual range.
+    private static func neighbours() -> [String] {
+        var list: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&list) == 0 else { return [] }
+        defer { freeifaddrs(list) }
+        for i in sequence(first: list, next: { $0?.pointee.ifa_next }) {
+            guard let i = i?.pointee, String(cString: i.ifa_name) == "en0", i.ifa_addr?.pointee.sa_family == UInt8(AF_INET), let m = i.ifa_netmask else { continue }
+            func number(_ a: UnsafeMutablePointer<sockaddr>) -> UInt32 { a.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { UInt32(bigEndian: $0.pointee.sin_addr.s_addr) } }
+            let me = number(i.ifa_addr), mask = max(number(m), 0xFFFF_FC00)
+            let first = me & mask, last = first | ~mask
+            guard last - first > 2 else { return [] }
+            return ((first + 1)..<last).filter { $0 != me }
+                .sorted { ($0 ^ me) >> 8 < ($1 ^ me) >> 8 }
+                .map { "\($0 >> 24).\($0 >> 16 & 255).\($0 >> 8 & 255).\($0 & 255)" }
+        }
+        return []
+    }
 
     /// Bonjour gives a name; a short connection tells us the address behind it.
     private func resolve(_ endpoint: NWEndpoint) {

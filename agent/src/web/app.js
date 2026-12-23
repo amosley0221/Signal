@@ -94,7 +94,17 @@
     for (const a of al.values()) a.tracks.sort((x, y) => (x.disc || 1) - (y.disc || 1) || (x.track || 999) - (y.track || 999) || x.title.localeCompare(y.title));
     albums = [...al.values()].sort((a, b) => a.title.localeCompare(b.title));
     artists = [...ar.values()].sort((a, b) => a.name.localeCompare(b.name));
-    for (const m of cat.movies) byId.set(m.id, { kind: 'movie', item: m });
+    // Several files of one movie are one poster: the copy you're watching, else the sharpest.
+    const same = new Map();
+    for (const m of cat.movies) {
+      byId.set(m.id, { kind: 'movie', item: m });
+      const k = `${m.title.normalize('NFD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')}|${m.year || ''}`;
+      if (!same.has(k)) same.set(k, []);
+      same.get(k).push(m);
+      m.copies = same.get(k);
+    }
+    for (const c of same.values()) c.sort((a, b) => (b.lastViewedAt || 0) - (a.lastViewedAt || 0) || (b.width || 0) - (a.width || 0) || (b.size || 0) - (a.size || 0));
+    cat.movies = cat.movies.filter((m) => m.copies[0] === m);
     for (const v of cat.videos) byId.set(v.id, { kind: 'video', item: v });
     for (const s of cat.shows) { byId.set(s.id, { kind: 'show', item: s }); for (const e of episodes(s)) byId.set(e.id, { kind: 'episode', item: e, show: s }); }
   }
@@ -135,6 +145,7 @@
   const pct = (x) => (started(x) && x.durationMs ? `<div class="prog"><i style="width:${Math.min(100, (100 * x.viewOffsetMs) / x.durationMs)}%"></i></div>` : '');
   const seen = (x) => (x.watched ? `<span class="ok" title="Watched">${icon('check')}</span>` : '');
   const poster = (x, href, sub) => `<a class="card" href="${href}"><div class="art">${esc(x.title)}${img(x.posterUrl)}${x.seasons ? '' : pct(x) + seen(x)}</div><b class="one">${esc(x.title)}</b><span class="muted small one" style="display:block">${esc(sub ?? x.year ?? '')}</span></a>`;
+  const copyName = (m) => [m.width >= 3200 ? '4K' : m.width >= 1800 ? '1080p' : m.width >= 1200 ? '720p' : m.width ? 'SD' : null, m.container, m.size ? `${(m.size / 1e9).toFixed(1)} GB` : null].filter(Boolean).join(' · ') || 'Copy';
   const movieCard = (m) => poster(m, `#/movie/${m.id}`);
   const showCard = (s) => poster(s, `#/show/${s.id}`, plural(s.seasons.length, 'season'));
   const albumCard = (a) => `<a class="card" href="#/album/${encodeURIComponent(a.key)}"><div class="art sq">${esc(a.title)}${img(cover(a.tracks.find((t) => t.hasArt)))}</div><b class="one">${esc(a.title)}</b><span class="muted small one" style="display:block">${esc(a.artist || '')}</span></a>`;
@@ -210,7 +221,7 @@
       const m = byId.get(id)?.item;
       if (!m) return missing();
       return `${m.backdropUrl ? `<div class="backdrop">${img(m.backdropUrl)}</div>` : ''}${back()}<div class="head"><div class="art">${esc(m.title)}${img(m.posterUrl)}</div><div class="grow"><h1>${esc(m.title)}</h1>${facts(m, m.durationMs ? mins(m.durationMs) : null)}</div></div>
-        <div class="row" style="margin:20px 0"><button class="pill acc" data-watch="${esc(id)}">${icon('play')}${started(m) ? `Resume · ${mins(m.durationMs - m.viewOffsetMs)} left` : 'Play'}</button>${started(m) ? `<button class="pill" data-watch="${esc(id)}" data-from="0">From the start</button>` : ''}<button class="pill" data-seen="${esc(id)}">${m.watched ? 'Mark unwatched' : 'Mark watched'}</button></div>${about(m)}`;
+        <div class="row" style="margin:20px 0"><button class="pill acc" data-watch="${esc(id)}">${icon('play')}${started(m) ? `Resume · ${mins(m.durationMs - m.viewOffsetMs)} left` : 'Play'}</button>${started(m) ? `<button class="pill" data-watch="${esc(id)}" data-from="0">From the start</button>` : ''}<button class="pill" data-seen="${esc(id)}">${m.watched ? 'Mark unwatched' : 'Mark watched'}</button></div>${m.copies.length > 1 ? `<div class="tabs">${m.copies.map((c) => `<a class="pill${c === m ? ' on' : ''}" href="#/movie/${c.id}" data-replace>${esc(copyName(c))}</a>`).join('')}</div>` : ''}${about(m)}`;
     },
     show(id, season) {
       const s = byId.get(id)?.item;
@@ -450,7 +461,8 @@
     saveProgress(v.x, done ? d : p, done || (d > 0 && p >= d * 0.92));
   }
   function saveProgress(x, positionMs, watched) {
-    x.viewOffsetMs = watched ? 0 : positionMs; x.watched = watched; x.lastViewedAt = Date.now();
+    // The PC does the same for copies of the same length (docs/API.md).
+    for (const c of [x, ...(x.copies || []).filter((c) => c !== x && Math.abs((c.durationMs || 0) - x.durationMs) <= x.durationMs * 0.02)]) { c.viewOffsetMs = watched ? 0 : positionMs; c.watched = watched; c.lastViewedAt = Date.now(); }
     if (byId.get(x.id)?.kind === 'video') return;
     api('/api/progress', { method: 'POST', body: JSON.stringify({ id: x.id, positionMs, watched }), keepalive: true }).catch(() => {});
   }

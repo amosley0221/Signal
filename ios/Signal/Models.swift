@@ -64,10 +64,46 @@ struct Movie: Decodable, Identifiable, Hashable {
     var viewOffsetMs: Double?
     var watched: Bool?
     var lastViewedAt: Double?
+    var width: Int?
     var height: Int?
+    var size: Double?
     var container: String?
     var addedAt: Double?
     var subtitles: [Subtitle]?
+    /// Other files of the same movie, folded under this one by `folded`. The PC doesn't send this.
+    var copies: [Movie]?
+
+    var all: [Movie] { [self] + (copies ?? []) }
+
+    /// "4K · MKV · 24.1 GB"
+    var copyName: String {
+        let sharp: String? = switch width ?? 0 { case 3200...: "4K"; case 1800...: "1080p"; case 1200...: "720p"; case 1...: "SD"; default: nil }
+        let parts = [sharp, container, size.map { ($0 / 1e9).formatted(.number.precision(.fractionLength(1))) + " GB" }].compactMap { $0 }
+        return parts.isEmpty ? "Copy" : parts.joined(separator: " · ")
+    }
+
+    /// Copies of the same length share one place; a longer cut keeps its own. The PC does the same (docs/API.md).
+    func sharesPlace(with other: Movie) -> Bool {
+        guard let mine = durationMs, let theirs = other.durationMs, mine > 0 else { return id == other.id }
+        return abs(mine - theirs) <= mine * 0.02
+    }
+
+    /// One entry per movie: the copy you're watching, else the sharpest, else the biggest (same rule as the Android app).
+    static func folded(_ movies: [Movie]) -> [Movie] {
+        func key(_ m: Movie) -> String {
+            let name = m.title.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).filter { $0.isLetter || $0.isNumber }
+            return name.isEmpty ? m.id : "\(name)|\(m.year ?? 0)"
+        }
+        let groups = Dictionary(grouping: movies, by: key)
+        var done = Set<String>()
+        return movies.compactMap { m in
+            let k = key(m)
+            guard done.insert(k).inserted, var g = groups[k] else { return nil }
+            g.sort { ($0.lastViewedAt ?? 0, $0.width ?? 0, $0.size ?? 0, $1.id) > ($1.lastViewedAt ?? 0, $1.width ?? 0, $1.size ?? 0, $0.id) }
+            g[0].copies = g.count > 1 ? Array(g.dropFirst()) : nil
+            return g[0]
+        }
+    }
 }
 
 struct Episode: Decodable, Identifiable, Hashable {
