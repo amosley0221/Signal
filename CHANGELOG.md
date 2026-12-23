@@ -3,6 +3,15 @@
 Every release of Signal Player is listed here. The newest version is at the top.
 The GitHub release notes for each APK come from the matching section below.
 
+## [1.0.77] - 2026-12-23
+
+Gets your PC ready for offline downloads in the iPhone and iPad app. **Update Signal Agent on the PC** (Settings → PC sync); the Android app itself hasn't changed.
+
+- **Movies and shows for iPhone and iPad, without a connection.** iPhones can't play many video files as they are, so the PC now prepares a copy they can. If the picture already suits an iPhone, it stays exactly as it is and only the file around it changes. Otherwise the PC converts it.
+- **You choose the size:** original quality, 1080p, 720p or 480p, with about how much space each one takes.
+- The PC prepares one video at a time, checks that it has enough free space first, and deletes its copy once your device has it.
+- **What you watch offline counts.** Your place is sent to the PC when you're connected again, and never replaces something you watched later.
+
 ## [1.0.76] - 2026-12-23
 
 Fixes for finding your PC and for movies you have more than one copy of. **Update Signal Agent on the PC** (Settings → PC sync); the phone app itself hasn't changed.
