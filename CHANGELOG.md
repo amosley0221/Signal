@@ -3,6 +3,14 @@
 Every release of Signal Player is listed here. The newest version is at the top.
 The GitHub release notes for each APK come from the matching section below.
 
+## [1.0.76] - 2026-12-23
+
+Fixes for finding your PC and for movies you have more than one copy of. **Update Signal Agent on the PC** (Settings → PC sync); the phone app itself hasn't changed.
+
+- **Your PC is easier to find.** On PCs with Tailscale or a virtual machine app, Signal Agent could announce itself on the wrong network. It now announces itself on each home network, in a form iPhones understand too.
+- **Copies of the same movie share one place.** Stop the 4K copy, carry on with the 1080p one. A longer cut keeps its own place.
+- **Web app:** copies of a movie show as one poster, and you can pick the copy on its page.
+
 ## [1.0.75] - 2026-12-22
 
 **Signal in any web browser.** Update Signal Agent on the PC, then open your PC's address in a browser on a laptop, tablet, iPhone or another computer, for example `http://192.168.1.20:8765`. The Signal Agent window shows the exact address.
