@@ -21,6 +21,7 @@ struct SignalApp: App {
                 .font(.ui(15))
                 .foregroundStyle(Color.fg)
         }
+        .backgroundTask(.urlSession(Downloads.sessionID)) { await app.downloads.settle() }
     }
 }
 
@@ -86,7 +87,7 @@ enum Section: String, CaseIterable, Identifiable {
     }
 }
 
-enum Route: Hashable { case movie(String), show(String), album(String), artist(String) }
+enum Route: Hashable { case movie(String), show(String), album(String), artist(String), downloads }
 
 struct VideoRequest: Identifiable, Equatable { let id: String; var fromStart = false }
 
@@ -135,6 +136,7 @@ struct RootView: View {
             #endif
             if app.phase == .loading { await app.load() }
         }
+        .task(id: app.offline) { while app.offline, !Task.isCancelled { try? await Task.sleep(for: .seconds(30)); if app.offline, !Task.isCancelled { await app.load() } } }
         .onChange(of: scene) { old, new in if new == .active, old != .active, app.phase == .ready { Task { await app.load() } } }
         .onChange(of: app.phase) { _, p in if p == .welcome { music.stop(); nav.section = .home; nav.path = []; nav.nowPlaying = false } }
         .fullScreenCover(isPresented: $nav.nowPlaying) { NowPlayingView().environment(\.accent, Accent.of(app.accentKey)) }
@@ -254,6 +256,7 @@ struct RoutePage: View {
         case .show(let id): ShowPage(id: id)
         case .album(let id): AlbumPage(id: id)
         case .artist(let id): ArtistPage(id: id)
+        case .downloads: DownloadsPage()
         }
     }
 }
@@ -409,7 +412,7 @@ struct Art: View {
             .clipped()
             .accessibilityHidden(true)
             .task(id: path) {
-                guard let path, let url = app.url(path) else { image = nil; return }
+                guard let path, let url = app.downloads.extra(path) ?? app.url(path) else { image = nil; return }
                 image = Pictures.cached(url)
                 if image == nil { image = await Pictures.load(url) }
             }
@@ -422,7 +425,7 @@ enum Pictures {
 
     /// Decoded away from the main thread and no larger than a big cover needs.
     nonisolated static func load(_ url: URL) async -> UIImage? {
-        guard let (data, r) = try? await URLSession.shared.data(from: url), (r as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        guard let (data, r) = try? await URLSession.shared.data(from: url), (r as? HTTPURLResponse)?.statusCode ?? 200 == 200 else { return nil }
         guard let src = CGImageSourceCreateWithData(data as CFData, nil),
               let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 1200, kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else { return nil }
         let image = UIImage(cgImage: cg)
